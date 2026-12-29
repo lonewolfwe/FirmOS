@@ -1,0 +1,61 @@
+@import "tailwindcss";
+
+/* FirmOS Design Tokens — Exportable Tailwind v4 Theme */
+@theme {
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Brand Deep Navy Scale */
+  --color-navy-950: #071527;
+  --color-navy-900: #0B1F3A;
+  --color-navy-800: #122E52;
+  --color-navy-700: #1C406D;
+  --color-navy-600: #29568C;
+  --color-navy-100: #E6EDF5;
+  --color-navy-50: #F2F6FA;
+
+  /* Enterprise Neutral Surfaces */
+  --color-canvas: #F6F8FB;
+  --color-surface: #FFFFFF;
+  --color-surface-subtle: #F9FAFC;
+  --color-border-hairline: #E4E9F0;
+  --color-border-strong: #CBD5E1;
+
+  /* Semantic Data State Tokens */
+  --color-status-nominal: #15803D;
+  --color-status-warning: #B45309;
+  --color-status-critical: #B91C1C;
+}
+
+@layer base {
+  html,
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--color-canvas);
+    color: #0F172A;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  /* Tabular numerals utility consistency */
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Subtle accessible focus ring */
+  *:focus-visible {
+    outline: 2px solid var(--color-navy-700);
+    outline-offset: 2px;
+  }
+
+  /* Respect reduced motion preferences */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
