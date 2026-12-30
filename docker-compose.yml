@@ -1,0 +1,25 @@
+# Local development only. Replace these defaults outside this machine.
+# The API runs on the host; this file starts PostgreSQL.
+
+services:
+  postgres:
+    image: postgres:15
+    container_name: firmos-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-firmos}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-firmos}
+      POSTGRES_DB: ${POSTGRES_DB:-firmos}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - firmos_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-firmos} -d $${POSTGRES_DB:-firmos}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+volumes:
+  firmos_postgres_data:
