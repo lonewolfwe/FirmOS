@@ -47,7 +47,7 @@ export function getFirebaseProjectMetadata(): FirebaseProjectMetadata {
   }
 }
 
-function getFirebaseAdminApp(): App {
+export function getFirebaseAdminApp(): App {
   if (cachedApp) return cachedApp;
 
   const { projectId } = getFirebaseProjectMetadata();

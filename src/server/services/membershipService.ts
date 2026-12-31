@@ -1,132 +1,147 @@
-import { serverConfig } from '../config/env.ts';
-import { getFirebaseProjectMetadata } from '../config/firebaseAdmin.ts';
 import { isValidUserRole, type UserRole } from '../config/permissions.ts';
-import { logger } from '../utils/logger.ts';
+import {
+  getFirestoreDoc,
+  readBool,
+  readString,
+  readStringArray,
+} from './firestoreRestClient.ts';
 
-interface FirestoreStringValue {
-  stringValue?: string;
-}
-
-interface FirestoreBooleanValue {
-  booleanValue?: boolean;
-}
-
-type FirestoreFieldValue = FirestoreStringValue & FirestoreBooleanValue;
-
-interface FirestoreDocumentResponse {
-  fields?: Record<string, FirestoreFieldValue>;
+export interface FirmSummary {
+  firmId: string;
+  firmName: string;
+  registrationNo: string;
+  financialYear: string;
+  officeSummary: string;
+  role: UserRole;
+  clientId: string | null;
+  active: boolean;
 }
 
 export interface ResolvedFirmMembership {
   displayName: string | null;
   firmId: string | null;
+  firmName: string | null;
+  firmRegistrationNo: string | null;
+  firmFinancialYear: string | null;
+  firmOfficeSummary: string | null;
+  ownedFirmId: string | null;
   role: UserRole | null;
   clientId: string | null;
   active: boolean;
+  availableFirms: FirmSummary[];
 }
 
-function isValidFirestoreId(value: string): boolean {
+export function isValidFirestoreId(value: string): boolean {
   return value.length >= 1 && value.length <= 128 && /^[a-zA-Z0-9_-]+$/.test(value);
 }
 
-async function fetchFirestoreDocument(
-  documentPath: string,
-  bearerToken: string
-): Promise<FirestoreDocumentResponse | null> {
-  const { projectId, firestoreDatabaseId } = getFirebaseProjectMetadata();
-  const safePath = documentPath
-    .split('/')
-    .map((segment) => encodeURIComponent(segment))
-    .join('/');
-
-  const url =
-    `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}` +
-    `/databases/${encodeURIComponent(firestoreDatabaseId)}/documents/${safePath}`;
-
-  try {
-    const response = await fetch(url, {
-      method: 'GET',
-      headers: {
-        Authorization: `Bearer ${bearerToken}`,
-      },
-      signal: AbortSignal.timeout(serverConfig.dbCheckTimeoutMs),
-    });
-
-    if (response.status === 404 || response.status === 403) {
-      return null;
-    }
-
-    if (!response.ok) {
-      logger.warn('Unexpected status fetching Firestore membership document', {
-        status: response.status,
-      });
-      return null;
-    }
-
-    return (await response.json()) as FirestoreDocumentResponse;
-  } catch (error) {
-    logger.warn('Failed to fetch Firestore membership document', {
-      reason: error instanceof Error ? error.message : 'Unknown error',
-    });
-    return null;
-  }
-}
+const EMPTY_MEMBERSHIP: ResolvedFirmMembership = {
+  displayName: null,
+  firmId: null,
+  firmName: null,
+  firmRegistrationNo: null,
+  firmFinancialYear: null,
+  firmOfficeSummary: null,
+  ownedFirmId: null,
+  role: null,
+  clientId: null,
+  active: false,
+  availableFirms: [],
+};
 
 export async function resolveMembershipForVerifiedUser(
   uid: string,
   verifiedIdToken: string
 ): Promise<ResolvedFirmMembership> {
   if (!isValidFirestoreId(uid)) {
-    return {
-      displayName: null,
-      firmId: null,
-      role: null,
-      clientId: null,
-      active: false,
-    };
+    return { ...EMPTY_MEMBERSHIP };
   }
 
   // Forward the caller's verified ID token so Firestore Security Rules enforce access control.
-  const userDoc = await fetchFirestoreDocument(`users/${uid}`, verifiedIdToken);
-  const displayName = userDoc?.fields?.displayName?.stringValue ?? null;
-  const activeFirmId = userDoc?.fields?.activeFirmId?.stringValue ?? null;
+  const userDoc = await getFirestoreDoc(`users/${uid}`, verifiedIdToken);
+  const displayName = readString(userDoc, 'displayName');
+  const activeFirmId = readString(userDoc, 'activeFirmId');
+  const ownedFirmId = readString(userDoc, 'ownedFirmId');
+  const rawFirmIds = readStringArray(userDoc, 'firmIds');
 
-  if (!activeFirmId || !isValidFirestoreId(activeFirmId)) {
+  const candidateFirmIds = Array.from(
+    new Set(
+      [activeFirmId, ownedFirmId, ...rawFirmIds].filter(
+        (id): id is string => typeof id === 'string' && isValidFirestoreId(id)
+      )
+    )
+  ).slice(0, 10);
+
+  if (candidateFirmIds.length === 0) {
     return {
+      ...EMPTY_MEMBERSHIP,
       displayName,
-      firmId: null,
-      role: null,
-      clientId: null,
-      active: false,
+      ownedFirmId,
     };
   }
 
-  const memberDoc = await fetchFirestoreDocument(
-    `firms/${activeFirmId}/members/${uid}`,
-    verifiedIdToken
-  );
+  const resolvedFirms: FirmSummary[] = [];
 
-  if (!memberDoc?.fields) {
+  for (const firmId of candidateFirmIds) {
+    const memberDoc = await getFirestoreDoc(`firms/${firmId}/members/${uid}`, verifiedIdToken);
+    if (!memberDoc?.fields) continue;
+
+    const rawRole = readString(memberDoc, 'role');
+    const role = isValidUserRole(rawRole) ? rawRole : null;
+    const isActive = readBool(memberDoc, 'active') && role !== null;
+    const rawClientId = readString(memberDoc, 'clientId');
+    const clientId = rawClientId && isValidFirestoreId(rawClientId) ? rawClientId : null;
+
+    if (!role) continue;
+
+    const firmDoc = isActive
+      ? await getFirestoreDoc(`firms/${firmId}`, verifiedIdToken)
+      : null;
+
+    resolvedFirms.push({
+      firmId,
+      firmName: readString(firmDoc, 'name') ?? firmId,
+      registrationNo: readString(firmDoc, 'registrationNo') ?? '',
+      financialYear: readString(firmDoc, 'financialYear') ?? '',
+      officeSummary: readString(firmDoc, 'officeSummary') ?? '',
+      role,
+      clientId,
+      active: isActive,
+    });
+  }
+
+  const targetFirmId =
+    activeFirmId && resolvedFirms.some((f) => f.firmId === activeFirmId)
+      ? activeFirmId
+      : resolvedFirms.find((f) => f.active)?.firmId ??
+        resolvedFirms[0]?.firmId ??
+        activeFirmId;
+
+  const selected = targetFirmId
+    ? resolvedFirms.find((f) => f.firmId === targetFirmId) ?? null
+    : null;
+
+  if (!selected) {
     return {
+      ...EMPTY_MEMBERSHIP,
       displayName,
       firmId: activeFirmId,
-      role: null,
-      clientId: null,
-      active: false,
+      ownedFirmId,
+      availableFirms: resolvedFirms,
     };
   }
-
-  const rawRole = memberDoc.fields.role?.stringValue;
-  const role = isValidUserRole(rawRole) ? rawRole : null;
-  const active = memberDoc.fields.active?.booleanValue === true;
-  const rawClientId = memberDoc.fields.clientId?.stringValue ?? null;
-  const clientId = rawClientId && isValidFirestoreId(rawClientId) ? rawClientId : null;
 
   return {
     displayName,
-    firmId: activeFirmId,
-    role,
-    clientId,
-    active: active && role !== null,
+    firmId: selected.firmId,
+    firmName: selected.active ? selected.firmName : null,
+    firmRegistrationNo: selected.active ? selected.registrationNo : null,
+    firmFinancialYear: selected.active ? selected.financialYear : null,
+    firmOfficeSummary: selected.active ? selected.officeSummary : null,
+    ownedFirmId,
+    role: selected.role,
+    clientId: selected.clientId,
+    active: selected.active,
+    availableFirms: resolvedFirms.filter((f) => f.active),
   };
 }

@@ -59,6 +59,8 @@ export function LoginPage() {
         requestedPath &&
         requestedPath !== '/login' &&
         requestedPath !== '/forgot-password' &&
+        requestedPath !== '/auth/action' &&
+        requestedPath !== '/unauthorized' &&
         (!isClient || requestedPath.startsWith('/workspace'))
       ) {
         navigate(requestedPath, { replace: true });
@@ -189,9 +191,18 @@ export function LoginPage() {
               </button>
             </form>
 
-            <p className="mt-6 border-t border-[#E4E9F0] pt-4 text-center text-[12px] leading-relaxed text-[#64748B]">
-              Accounts are provisioned by your firm administrator. Public registration is disabled.
-            </p>
+            <div className="mt-6 space-y-2 border-t border-[#E4E9F0] pt-4 text-center text-[12px] leading-relaxed text-[#64748B]">
+              <p>
+                Setting up a new practice?{' '}
+                <Link
+                  to="/register"
+                  className="font-medium text-[#1C406D] hover:text-[#0B1F3A] hover:underline"
+                >
+                  Register Your CA Firm
+                </Link>
+              </p>
+              <p>Managers, Staff, and Clients join exclusively by firm invitation.</p>
+            </div>
           </div>
         </div>
       </div>

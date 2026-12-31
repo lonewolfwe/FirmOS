@@ -6,7 +6,10 @@ import {
   type Permission,
   type UserRole,
 } from '../config/permissions.ts';
-import { resolveMembershipForVerifiedUser } from '../services/membershipService.ts';
+import {
+  resolveMembershipForVerifiedUser,
+  type FirmSummary,
+} from '../services/membershipService.ts';
 import { AppError } from '../utils/errors.ts';
 
 export interface AuthenticatedContext {
@@ -16,10 +19,16 @@ export interface AuthenticatedContext {
   token: string;
   displayName: string | null;
   firmId: string | null;
+  firmName: string | null;
+  firmRegistrationNo: string | null;
+  firmFinancialYear: string | null;
+  firmOfficeSummary: string | null;
+  ownedFirmId: string | null;
   role: UserRole | null;
   clientId: string | null;
   active: boolean;
   permissions: Permission[];
+  availableFirms: FirmSummary[];
 }
 
 declare global {
@@ -55,10 +64,16 @@ export async function requireAuth(
       token,
       displayName: typeof decoded.name === 'string' ? decoded.name : null,
       firmId: null,
+      firmName: null,
+      firmRegistrationNo: null,
+      firmFinancialYear: null,
+      firmOfficeSummary: null,
+      ownedFirmId: null,
       role: null,
       clientId: null,
       active: false,
       permissions: [],
+      availableFirms: [],
     };
     next();
   } catch (error) {
@@ -76,20 +91,62 @@ export async function attachFirmMembership(
       throw new AppError('Authentication required.', 401, 'AUTH_REQUIRED');
     }
 
+    // Unverified accounts never receive firm membership details or permissions.
+    if (!req.auth.emailVerified) {
+      req.auth = {
+        ...req.auth,
+        firmId: null,
+        firmName: null,
+        firmRegistrationNo: null,
+        firmFinancialYear: null,
+        firmOfficeSummary: null,
+        ownedFirmId: null,
+        role: null,
+        clientId: null,
+        active: false,
+        permissions: [],
+        availableFirms: [],
+      };
+      next();
+      return;
+    }
+
     const membership = await resolveMembershipForVerifiedUser(req.auth.uid, req.auth.token);
     req.auth = {
       ...req.auth,
       displayName: membership.displayName ?? req.auth.displayName,
       firmId: membership.firmId,
+      firmName: membership.firmName,
+      firmRegistrationNo: membership.firmRegistrationNo,
+      firmFinancialYear: membership.firmFinancialYear,
+      firmOfficeSummary: membership.firmOfficeSummary,
+      ownedFirmId: membership.ownedFirmId,
       role: membership.role,
       clientId: membership.clientId,
       active: membership.active,
       permissions: membership.active ? getServerPermissionsForRole(membership.role) : [],
+      availableFirms: membership.availableFirms,
     };
     next();
   } catch (error) {
     next(error);
   }
+}
+
+export function requireVerifiedEmail(
+  req: Request,
+  _res: Response,
+  next: NextFunction
+): void {
+  if (!req.auth) {
+    next(new AppError('Authentication required.', 401, 'AUTH_REQUIRED'));
+    return;
+  }
+  if (!req.auth.emailVerified) {
+    next(new AppError('Verified email address required.', 403, 'EMAIL_NOT_VERIFIED'));
+    return;
+  }
+  next();
 }
 
 export function requireActiveFirmMember(

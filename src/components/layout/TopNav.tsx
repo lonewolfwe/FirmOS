@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Bell, ChevronDown, LogOut, Menu, Search, X } from 'lucide-react';
+import { Bell, Check, ChevronDown, LogOut, Menu, Search, Users, X } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import type {
   ClientAttentionItem,
@@ -44,16 +44,44 @@ export function TopNav({
   deadlines,
   onSelectClient,
 }: TopNavProps) {
-  const { displayName, email, role, logout } = useAuth();
+  const {
+    displayName,
+    email,
+    role,
+    firmId,
+    firmName,
+    availableFirms,
+    switchFirm,
+    logout,
+  } = useAuth();
   const navigate = useNavigate();
   const [searchFocused, setSearchFocused] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [switchingFirmId, setSwitchingFirmId] = useState<string | null>(null);
 
+  const displayedFirmName = firmName ?? firmProfile.firmName;
   const accountName = displayName || firmProfile.user.name;
   const accountEmail = email ?? '';
   const accountRoleLabel = role ? ROLE_LABELS[role] : 'Firm Member';
   const canOpenSettings = canAccessSection(role, 'settings');
+  const canOpenTeam = canAccessSection(role, 'team');
+
+  const handleSwitchFirm = async (targetFirmId: string) => {
+    if (!targetFirmId || targetFirmId === firmId) return;
+    setSwitchingFirmId(targetFirmId);
+    try {
+      const updated = await switchFirm(targetFirmId);
+      setProfileOpen(false);
+      if (updated?.role === 'client') {
+        navigate('/workspace', { replace: true });
+      } else {
+        navigate('/overview', { replace: true });
+      }
+    } finally {
+      setSwitchingFirmId(null);
+    }
+  };
 
   const handleSignOut = async () => {
     setProfileOpen(false);
@@ -155,7 +183,7 @@ export function TopNav({
 
         <div className="flex min-w-0 items-center gap-2.5 text-[14px]">
           <span className="hidden truncate font-semibold text-[#0B1F3A] sm:inline">
-            {firmProfile.firmName}
+            {displayedFirmName}
           </span>
           <span className="hidden text-[#CBD5E1] sm:inline" aria-hidden="true">
             /
@@ -411,6 +439,19 @@ export function TopNav({
                 )}
               </div>
               <div className="p-1.5">
+                {canOpenTeam && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onNavigate('team');
+                      setProfileOpen(false);
+                    }}
+                    className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-[13px] font-medium text-[#334155] transition-colors hover:bg-[#F6F8FB] hover:text-[#0B1F3A]"
+                  >
+                    <Users className="h-3.5 w-3.5 text-[#64748B]" aria-hidden="true" />
+                    <span>Team &amp; invitations</span>
+                  </button>
+                )}
                 {canOpenSettings && (
                   <button
                     type="button"
@@ -433,6 +474,33 @@ export function TopNav({
                 >
                   Practice overview
                 </button>
+                {availableFirms.length > 1 && (
+                  <>
+                    <div className="my-1 border-t border-[#F1F5F9]" />
+                    <p className="px-3 pb-1 pt-1 text-[11px] font-semibold text-[#64748B]">
+                      Switch firm
+                    </p>
+                    {availableFirms.map((firm) => {
+                      const isActive = firm.firmId === firmId;
+                      return (
+                        <button
+                          key={firm.firmId}
+                          type="button"
+                          disabled={isActive || switchingFirmId === firm.firmId}
+                          onClick={() => void handleSwitchFirm(firm.firmId)}
+                          className={`flex w-full items-center justify-between gap-2 rounded-md px-3 py-1.5 text-left text-[12px] transition-colors ${
+                            isActive
+                              ? 'bg-[#F2F6FA] font-semibold text-[#0B1F3A]'
+                              : 'font-medium text-[#334155] hover:bg-[#F6F8FB] hover:text-[#0B1F3A]'
+                          }`}
+                        >
+                          <span className="truncate">{firm.firmName}</span>
+                          {isActive && <Check className="h-3.5 w-3.5 shrink-0 text-[#0B1F3A]" aria-hidden="true" />}
+                        </button>
+                      );
+                    })}
+                  </>
+                )}
                 <div className="my-1 border-t border-[#F1F5F9]" />
                 <button
                   type="button"

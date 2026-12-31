@@ -12,10 +12,16 @@ export async function getAuthMeHandler(req: Request, res: Response): Promise<voi
     emailVerified: req.auth.emailVerified,
     displayName: req.auth.displayName ?? req.auth.email ?? 'FirmOS User',
     firmId: req.auth.firmId,
+    firmName: req.auth.firmName,
+    firmRegistrationNo: req.auth.firmRegistrationNo,
+    firmFinancialYear: req.auth.firmFinancialYear,
+    firmOfficeSummary: req.auth.firmOfficeSummary,
+    ownedFirmId: req.auth.ownedFirmId,
     role: req.auth.role,
     clientId: req.auth.clientId,
     active: req.auth.active,
     permissions: req.auth.permissions,
+    availableFirms: req.auth.availableFirms,
   });
 }
 

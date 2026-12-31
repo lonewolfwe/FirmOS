@@ -64,14 +64,22 @@ export function DashboardOverview({
           <h1 className="text-[26px] font-semibold leading-tight tracking-[-0.025em] text-[#0B1F3A] text-balance">
             Practice overview
           </h1>
-          <p className="mt-1 text-[14px] text-[#475569]">
-            {firmProfile.financialYear}
-            <span className="mx-2 text-[#CBD5E1]" aria-hidden="true">·</span>
-            {firmProfile.officeSummary}
-            <span className="mx-2 text-[#CBD5E1]" aria-hidden="true">·</span>
-            <span className="font-mono text-[12px] text-[#64748B]">
-              {firmProfile.registrationNo}
-            </span>
+          <p className="mt-1 flex flex-wrap items-center gap-x-2 text-[14px] text-[#475569]">
+            <span>{firmProfile.financialYear}</span>
+            {firmProfile.officeSummary && (
+              <>
+                <span className="text-[#CBD5E1]" aria-hidden="true">·</span>
+                <span>{firmProfile.officeSummary}</span>
+              </>
+            )}
+            {firmProfile.registrationNo && (
+              <>
+                <span className="text-[#CBD5E1]" aria-hidden="true">·</span>
+                <span className="font-mono text-[12px] text-[#64748B]">
+                  {firmProfile.registrationNo}
+                </span>
+              </>
+            )}
           </p>
         </div>
 

@@ -9,6 +9,7 @@ import {
   LayoutDashboard,
   Settings,
   Sparkles,
+  Users,
   X,
 } from 'lucide-react';
 import type { FirmProfile, NavItem, NavSectionId } from '../../types/firmos';
@@ -27,6 +28,7 @@ interface SidebarProps {
 const NAV_ICONS: Record<NavSectionId, typeof LayoutDashboard> = {
   overview: LayoutDashboard,
   clients: Building2,
+  team: Users,
   documents: FolderOpen,
   requirements: CheckSquare,
   verification: FileCheck2,
@@ -52,7 +54,9 @@ export function Sidebar({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [mobileOpen, onCloseMobile]);
 
-  const { role } = useAuth();
+  const { role, firmName, firmRegistrationNo } = useAuth();
+  const displayedFirmName = firmName ?? firmProfile.firmName;
+  const displayedRegistrationNo = firmRegistrationNo || firmProfile.registrationNo;
   const visibleItems = items.filter((item) => canAccessSection(role, item.id));
   const primaryItems = visibleItems.filter((item) => item.id !== 'settings');
   const settingsItem = visibleItems.find((item) => item.id === 'settings');
@@ -151,11 +155,13 @@ export function Sidebar({
 
         <div className="px-3">
           <p className="truncate text-[12px] font-medium text-white/90">
-            {firmProfile.firmName}
+            {displayedFirmName}
           </p>
-          <p className="mt-0.5 truncate font-mono text-[11px] text-[#94ADC9]">
-            {firmProfile.registrationNo}
-          </p>
+          {displayedRegistrationNo && (
+            <p className="mt-0.5 truncate font-mono text-[11px] text-[#94ADC9]">
+              {displayedRegistrationNo}
+            </p>
+          )}
         </div>
       </div>
     </div>

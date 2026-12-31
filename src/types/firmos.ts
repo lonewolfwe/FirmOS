@@ -1,6 +1,7 @@
 export type NavSectionId =
   | 'overview'
   | 'clients'
+  | 'team'
   | 'documents'
   | 'requirements'
   | 'verification'

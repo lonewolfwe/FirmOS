@@ -59,6 +59,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
 export const SECTION_REQUIRED_PERMISSION: Record<NavSectionId, Permission> = {
   overview: 'dashboard:view',
   clients: 'clients:view',
+  team: 'settings:view',
   documents: 'documents:view',
   requirements: 'requirements:view',
   verification: 'verification:view',
@@ -70,6 +71,7 @@ export const SECTION_REQUIRED_PERMISSION: Record<NavSectionId, Permission> = {
 export const SECTION_ALLOWED_ROLES: Record<NavSectionId, readonly UserRole[]> = {
   overview: ['partner', 'manager', 'staff'],
   clients: ['partner', 'manager', 'staff'],
+  team: ['partner', 'manager'],
   documents: ['partner', 'manager', 'staff'],
   requirements: ['partner', 'manager', 'staff'],
   verification: ['partner', 'manager', 'staff'],

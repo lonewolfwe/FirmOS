@@ -10,3 +10,9 @@ export { LoginPage } from './LoginPage';
 export { ForgotPasswordPage } from './ForgotPasswordPage';
 export { UnauthorizedPage } from './UnauthorizedPage';
 export { ClientWorkspacePage } from './ClientWorkspacePage';
+export { AuthActionPage } from './AuthActionPage';
+export { LandingPage } from './LandingPage';
+export { FirmRegistrationPage } from './FirmRegistrationPage';
+export { AcceptInvitationPage } from './AcceptInvitationPage';
+export { TeamManagementPage } from './TeamManagementPage';
+

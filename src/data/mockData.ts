@@ -45,6 +45,18 @@ export const NAV_ITEMS: NavItem[] = [
     primaryRoute: '/clients',
   },
   {
+    id: 'team',
+    label: 'Team',
+    description: 'Manage firm members, role assignments, and pending invitations for Partners, Managers, Staff, and clients.',
+    plannedFeatures: [
+      'Invite Managers, Staff, and co-Partners with expiring single-use links',
+      'Promote, demote, deactivate, or reactivate firm members',
+      'Track pending, accepted, expired, and cancelled invitations',
+      'Resend invitations with automatic token rotation',
+    ],
+    primaryRoute: '/team',
+  },
+  {
     id: 'documents',
     label: 'Documents',
     description: 'Structured vault for bank statements, purchase registers, Form 16A certificates, audited financials, and statutory filings.',

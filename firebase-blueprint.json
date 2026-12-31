@@ -7,14 +7,28 @@
       "properties": {
         "firmId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "name": { "type": "string", "minLength": 1, "maxLength": 160 },
-        "registrationNo": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "registrationNo": { "type": "string", "maxLength": 64 },
+        "firmEmail": { "type": "string", "format": "email", "maxLength": 180 },
+        "contactPhone": { "type": "string", "maxLength": 32 },
+        "officeAddress": { "type": "string", "maxLength": 400 },
         "officeSummary": { "type": "string", "maxLength": 160 },
         "financialYear": { "type": "string", "minLength": 1, "maxLength": 32 },
         "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["firmId", "name", "registrationNo", "financialYear", "ownerId", "createdAt", "updatedAt"]
+      "required": ["firmId", "name", "financialYear", "ownerId", "createdAt", "updatedAt"]
+    },
+    "FirmOwner": {
+      "title": "FirmOwner",
+      "description": "Idempotency sentinel guaranteeing one initial firm registration per user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "firmId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "firmId", "createdAt"]
     },
     "FirmMember": {
       "title": "FirmMember",
@@ -23,23 +37,76 @@
       "properties": {
         "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "firmId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 180 },
         "role": { "type": "string", "enum": ["partner", "manager", "staff", "client"] },
         "clientId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "invitationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "invitationTokenHash": { "type": "string", "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
+        "invitedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "active": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "firmId", "role", "active", "createdAt", "updatedAt"]
     },
+    "Invitation": {
+      "title": "Invitation",
+      "description": "Tenant-scoped invitation record for team members and client portal users.",
+      "type": "object",
+      "properties": {
+        "invitationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "firmId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "firmName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "invitedEmail": { "type": "string", "format": "email", "maxLength": 180 },
+        "inviteeName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["partner", "manager", "staff", "client"] },
+        "clientId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clientName": { "type": "string", "maxLength": 180 },
+        "status": { "type": "string", "enum": ["pending", "accepted", "cancelled"] },
+        "tokenHash": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
+        "invitedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "acceptedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["invitationId", "firmId", "firmName", "invitedEmail", "role", "status", "tokenHash", "invitedBy", "expiresAt", "createdAt", "updatedAt"]
+    },
+    "InvitationToken": {
+      "title": "InvitationToken",
+      "description": "Single-use SHA-256 hashed invitation token record used for atomic acceptance.",
+      "type": "object",
+      "properties": {
+        "tokenHash": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
+        "invitationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "firmId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "firmName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "invitedEmail": { "type": "string", "format": "email", "maxLength": 180 },
+        "role": { "type": "string", "enum": ["partner", "manager", "staff", "client"] },
+        "clientId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clientName": { "type": "string", "maxLength": 180 },
+        "status": { "type": "string", "enum": ["pending", "accepted", "cancelled"] },
+        "invitedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "acceptedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "acceptedAt": { "type": "string", "format": "date-time" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tokenHash", "invitationId", "firmId", "firmName", "invitedEmail", "role", "status", "invitedBy", "expiresAt", "createdAt", "updatedAt"]
+    },
     "User": {
       "title": "User",
-      "description": "Non-PII user profile metadata.",
+      "description": "Non-PII user profile metadata and active firm selector.",
       "type": "object",
       "properties": {
         "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
         "title": { "type": "string", "maxLength": 80 },
         "activeFirmId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownedFirmId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "firmIds": { "type": "array", "description": "Bounded list (<= 10) of firm IDs the user belongs to." },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -69,11 +136,15 @@
         "clientCode": { "type": "string", "minLength": 1, "maxLength": 32 },
         "name": { "type": "string", "minLength": 1, "maxLength": 180 },
         "entityType": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "category": { "type": "string", "enum": ["GST", "Direct Tax", "Audit", "ROC"] },
         "taxId": { "type": "string", "maxLength": 32 },
         "assignedServices": { "type": "array", "description": "Bounded list (<= 10) of service categories." },
         "status": { "type": "string", "enum": ["active", "inactive"] },
+        "invitationStatus": { "type": "string", "enum": ["none", "pending", "active"] },
+        "hasPortalAccess": { "type": "boolean" },
         "partnerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "managerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "staffId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -90,6 +161,7 @@
         "email": { "type": "string", "format": "email", "maxLength": 180 },
         "phone": { "type": "string", "maxLength": 32 },
         "contactName": { "type": "string", "maxLength": 120 },
+        "address": { "type": "string", "maxLength": 400 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -103,38 +175,137 @@
         "requirementId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "firmId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "clientId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clientName": { "type": "string", "maxLength": 180 },
         "title": { "type": "string", "minLength": 1, "maxLength": 200 },
         "category": { "type": "string", "enum": ["GST", "Direct Tax", "Audit", "ROC"] },
+        "documentType": { "type": "string", "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "instructions": { "type": "string", "maxLength": 1500 },
+        "financialPeriod": { "type": "string", "maxLength": 64 },
         "engagement": { "type": "string", "maxLength": 160 },
+        "templateId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "assignedUserId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "assignedTo": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "assignedToName": { "type": "string", "maxLength": 120 },
         "dueDate": { "type": "string", "format": "date", "maxLength": 32 },
         "status": { "type": "string", "enum": ["pending", "received", "processing", "verified", "flagged", "rejected"] },
+        "processingStatus": { "type": "string", "enum": ["not_started", "received", "processing", "completed", "failed"] },
+        "statusNote": { "type": "string", "maxLength": 500 },
+        "cancelled": { "type": "boolean" },
+        "cancelledAt": { "type": "string", "format": "date-time" },
+        "cancelledBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "cancelledReason": { "type": "string", "maxLength": 500 },
+        "latestDocumentId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "lastSubmittedAt": { "type": "string", "format": "date-time" },
+        "lastSubmittedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "lastSubmittedByName": { "type": "string", "maxLength": 120 },
+        "documentCount": { "type": "number" },
         "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["requirementId", "firmId", "clientId", "title", "category", "dueDate", "status", "createdBy", "createdAt", "updatedAt"]
     },
+    "RequirementHistory": {
+      "title": "RequirementHistory",
+      "description": "Immutable history entry capturing creation, edits, status changes, and cancellations of a requirement.",
+      "type": "object",
+      "properties": {
+        "historyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "firmId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clientId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "requirementId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "action": { "type": "string", "enum": ["created", "updated", "status_changed", "assigned", "cancelled", "document_received", "document_replaced"] },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "previousStatus": { "type": "string", "enum": ["pending", "received", "processing", "verified", "flagged", "rejected"] },
+        "nextStatus": { "type": "string", "enum": ["pending", "received", "processing", "verified", "flagged", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["historyId", "firmId", "clientId", "requirementId", "actorId", "action", "summary", "createdAt"]
+    },
+    "RequirementTemplate": {
+      "title": "RequirementTemplate",
+      "description": "Firm-specific customizable document requirement template.",
+      "type": "object",
+      "properties": {
+        "templateId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "firmId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "category": { "type": "string", "enum": ["GST", "Direct Tax", "Audit", "ROC"] },
+        "documentType": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "instructions": { "type": "string", "maxLength": 1500 },
+        "defaultFinancialPeriod": { "type": "string", "maxLength": 64 },
+        "active": { "type": "boolean" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["templateId", "firmId", "name", "category", "documentType", "active", "createdBy", "createdAt", "updatedAt"]
+    },
     "Document": {
       "title": "Document",
-      "description": "Metadata record for a client-submitted compliance document.",
+      "description": "Metadata record for a client-submitted compliance document (binary stored in private Supabase Storage).",
       "type": "object",
       "properties": {
         "documentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "firmId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "clientId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "requirementId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clientName": { "type": "string", "maxLength": 180 },
+        "requirementId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "requirementTitle": { "type": "string", "maxLength": 200 },
+        "documentType": { "type": "string", "maxLength": 120 },
+        "financialPeriod": { "type": "string", "maxLength": 64 },
         "fileName": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "originalFileName": { "type": "string", "minLength": 1, "maxLength": 240 },
         "mimeType": { "type": "string", "enum": ["application/pdf", "image/jpeg", "image/png"] },
         "sizeBytes": { "type": "number" },
+        "fileSize": { "type": "number" },
         "category": { "type": "string", "enum": ["GST", "Direct Tax", "Audit", "ROC"] },
-        "storageKey": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "storageKey": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "storagePath": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "sha256": { "type": "string", "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
         "status": { "type": "string", "enum": ["pending", "received", "processing", "verified", "flagged", "rejected"] },
+        "documentStatus": { "type": "string", "enum": ["pending", "received", "processing", "verified", "flagged", "rejected"] },
+        "version": { "type": "number" },
+        "isLatestVersion": { "type": "boolean" },
+        "previousDocumentId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "replacedByDocumentId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "note": { "type": "string", "maxLength": 500 },
+        "archived": { "type": "boolean" },
+        "archivedAt": { "type": "string", "format": "date-time" },
+        "archivedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "archiveReason": { "type": "string", "maxLength": 500 },
         "uploadedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uploadedByName": { "type": "string", "maxLength": 120 },
+        "uploadedByRole": { "type": "string", "enum": ["partner", "manager", "staff", "client"] },
+        "uploadedAt": { "type": "string", "format": "date-time" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["documentId", "firmId", "clientId", "fileName", "mimeType", "sizeBytes", "category", "storageKey", "status", "uploadedBy", "createdAt", "updatedAt"]
+      "required": ["documentId", "firmId", "clientId", "requirementId", "fileName", "originalFileName", "mimeType", "sizeBytes", "fileSize", "category", "storageKey", "storagePath", "status", "documentStatus", "version", "uploadedBy", "uploadedByRole", "uploadedAt", "createdAt", "updatedAt"]
+    },
+    "DocumentHistory": {
+      "title": "DocumentHistory",
+      "description": "Immutable history entry tracking uploads, replacements, downloads, views, and archiving of a document.",
+      "type": "object",
+      "properties": {
+        "historyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "firmId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clientId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "requirementId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "documentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "actorRole": { "type": "string", "enum": ["partner", "manager", "staff", "client"] },
+        "action": { "type": "string", "enum": ["uploaded", "upload_failed", "viewed", "downloaded", "replaced", "archived", "deleted"] },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "version": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["historyId", "firmId", "clientId", "requirementId", "documentId", "actorId", "actorRole", "action", "summary", "version", "createdAt"]
     },
     "Verification": {
       "title": "Verification",
@@ -217,6 +388,14 @@
       "schema": { "$ref": "#/entities/UserPrivateInfo" },
       "description": "Private PII subcollection accessible only to the owning user or admin."
     },
+    "/firmOwners/{userId}": {
+      "schema": { "$ref": "#/entities/FirmOwner" },
+      "description": "Idempotency sentinel preventing duplicate initial firm creation by the same user."
+    },
+    "/invitationTokens/{tokenHash}": {
+      "schema": { "$ref": "#/entities/InvitationToken" },
+      "description": "SHA-256 hashed single-use invitation tokens for atomic acceptance (list forbidden)."
+    },
     "/firms/{firmId}": {
       "schema": { "$ref": "#/entities/Firm" },
       "description": "Root CA firm workspace document."
@@ -224,6 +403,10 @@
     "/firms/{firmId}/members/{userId}": {
       "schema": { "$ref": "#/entities/FirmMember" },
       "description": "Authorized firm member roles (partner, manager, staff, client)."
+    },
+    "/firms/{firmId}/invitations/{invitationId}": {
+      "schema": { "$ref": "#/entities/Invitation" },
+      "description": "Firm-scoped invitations for team members and clients."
     },
     "/firms/{firmId}/clients/{clientId}": {
       "schema": { "$ref": "#/entities/Client" },
@@ -237,9 +420,21 @@
       "schema": { "$ref": "#/entities/Requirement" },
       "description": "Client document requirement checklist records."
     },
+    "/firms/{firmId}/requirements/{requirementId}/history/{historyId}": {
+      "schema": { "$ref": "#/entities/RequirementHistory" },
+      "description": "Immutable requirement audit history entries."
+    },
+    "/firms/{firmId}/requirementTemplates/{templateId}": {
+      "schema": { "$ref": "#/entities/RequirementTemplate" },
+      "description": "Firm-customized reusable document requirement templates."
+    },
     "/firms/{firmId}/documents/{documentId}": {
       "schema": { "$ref": "#/entities/Document" },
       "description": "Document metadata and lifecycle records."
+    },
+    "/firms/{firmId}/documents/{documentId}/history/{historyId}": {
+      "schema": { "$ref": "#/entities/DocumentHistory" },
+      "description": "Immutable document audit and version history entries."
     },
     "/firms/{firmId}/verifications/{verificationId}": {
       "schema": { "$ref": "#/entities/Verification" },

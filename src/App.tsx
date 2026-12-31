@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { MainLayout } from './layouts/MainLayout';
 import { ProtectedRoute } from './components/auth/ProtectedRoute';
@@ -8,21 +8,26 @@ import { ClientDetailDrawer } from './components/dashboard/ClientDetailDrawer';
 import { NewRequestModal } from './components/dashboard/NewRequestModal';
 import { Toast } from './components/common/Toast';
 import {
+  AcceptInvitationPage,
   AssistantPage,
+  AuthActionPage,
   ClientsPage,
   ClientWorkspacePage,
   DeadlinesPage,
   DocumentsPage,
+  FirmRegistrationPage,
   ForgotPasswordPage,
+  LandingPage,
   LoginPage,
   NotFoundPage,
   RequirementsPage,
   SettingsPage,
+  TeamManagementPage,
   UnauthorizedPage,
   VerificationPage,
 } from './pages';
 import { useAuth } from './hooks/useAuth';
-import { getDefaultHomeRoute, SECTION_ALLOWED_ROLES } from './lib/permissions';
+import { getDefaultHomeRoute, ROLE_LABELS, SECTION_ALLOWED_ROLES } from './lib/permissions';
 import { getSectionFromPathname, getSectionPath } from './routes/routeConfig';
 import {
   CLIENTS_REQUIRING_ATTENTION,
@@ -38,6 +43,7 @@ import { exportRequirementsCsv } from './lib/formatters';
 import type {
   ActivityEvent,
   ClientAttentionItem,
+  FirmProfile,
   NavSectionId,
   NotificationItem,
   OverviewMetric,
@@ -45,10 +51,10 @@ import type {
   RequirementItem,
 } from './types/firmos';
 
-function RootRedirect() {
+function RootEntry() {
   const { authReady, isAuthenticated, emailVerified, active, role } = useAuth();
   if (!authReady) return <AuthLoadingScreen />;
-  if (!isAuthenticated) return <Navigate to="/login" replace />;
+  if (!isAuthenticated) return <LandingPage />;
   if (!emailVerified || !active || !role) return <Navigate to="/unauthorized" replace />;
   return <Navigate to={getDefaultHomeRoute(role)} replace />;
 }
@@ -57,6 +63,34 @@ export default function App() {
   const navigate = useNavigate();
   const location = useLocation();
   const activeSection = getSectionFromPathname(location.pathname);
+  const {
+    displayName,
+    email,
+    role,
+    firmName,
+    firmRegistrationNo,
+    firmOfficeSummary,
+    firmFinancialYear,
+  } = useAuth();
+
+  const effectiveFirmProfile = useMemo<FirmProfile>(
+    () => ({
+      firmName: firmName ?? 'FirmOS Workspace',
+      registrationNo: firmRegistrationNo ?? '',
+      officeSummary: firmOfficeSummary ?? '',
+      financialYear: firmFinancialYear ?? FIRM_PROFILE.financialYear,
+      user: {
+        name: displayName || email || 'FirmOS User',
+        role: role ? ROLE_LABELS[role] : 'Firm Member',
+        membershipNo: '',
+        email: email ?? '',
+        avatarUrl: '',
+      },
+    }),
+    [displayName, email, role, firmName, firmRegistrationNo, firmOfficeSummary, firmFinancialYear]
+  );
+
+  const actorName = effectiveFirmProfile.user.name;
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -101,7 +135,7 @@ export default function App() {
       setActivityEvents((prev) => [
         {
           id: `act-${Date.now()}`,
-          actor: FIRM_PROFILE.user.name,
+          actor: actorName,
           actorType: 'Staff',
           action: 'sent reminder for',
           subject: target.requirementTitle,
@@ -114,7 +148,7 @@ export default function App() {
 
       showToast(`Reminder sent to ${target.clientName}.`);
     },
-    [requirements, showToast]
+    [requirements, actorName, showToast]
   );
 
   const handleCreateRequest = useCallback(
@@ -123,7 +157,7 @@ export default function App() {
       setActivityEvents((prev) => [
         {
           id: `act-${Date.now()}`,
-          actor: FIRM_PROFILE.user.name,
+          actor: actorName,
           actorType: 'Staff',
           action: 'requested document',
           subject: newItem.requirementTitle,
@@ -135,7 +169,7 @@ export default function App() {
       ]);
       showToast(`Added requirement for ${newItem.clientName}.`);
     },
-    [showToast]
+    [actorName, showToast]
   );
 
   const handleLogClientReminder = useCallback(
@@ -143,7 +177,7 @@ export default function App() {
       setActivityEvents((prev) => [
         {
           id: `act-${Date.now()}`,
-          actor: FIRM_PROFILE.user.name,
+          actor: actorName,
           actorType: 'Staff',
           action: 'logged follow-up for',
           subject: 'Open compliance flags',
@@ -155,7 +189,7 @@ export default function App() {
       ]);
       showToast(`Follow-up logged for ${clientName}.`);
     },
-    [showToast]
+    [actorName, showToast]
   );
 
   const handleSelectMetric = useCallback(
@@ -201,7 +235,7 @@ export default function App() {
         navItems={NAV_ITEMS}
         activeSection={activeSection}
         onSelectSection={handleNavigateSection}
-        firmProfile={FIRM_PROFILE}
+        firmProfile={effectiveFirmProfile}
         mobileMenuOpen={mobileMenuOpen}
         onOpenMobileMenu={() => setMobileMenuOpen(true)}
         onCloseMobileMenu={() => setMobileMenuOpen(false)}
@@ -236,13 +270,14 @@ export default function App() {
   return (
     <>
       <Routes>
-        {/* Public authentication routes */}
+        {/* Public landing, registration, invitation, and authentication routes */}
+        <Route path="/" element={<RootEntry />} />
+        <Route path="/register" element={<FirmRegistrationPage />} />
+        <Route path="/invite/:token" element={<AcceptInvitationPage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/auth/action" element={<AuthActionPage />} />
         <Route path="/unauthorized" element={<UnauthorizedPage />} />
-
-        {/* Role-aware root redirect */}
-        <Route path="/" element={<RootRedirect />} />
 
         {/* Isolated client workspace route */}
         <Route
@@ -261,7 +296,7 @@ export default function App() {
             element={
               <ProtectedRoute allowedRoles={SECTION_ALLOWED_ROLES.overview}>
                 <DashboardOverview
-                  firmProfile={FIRM_PROFILE}
+                  firmProfile={effectiveFirmProfile}
                   period={period}
                   onPeriodChange={setPeriod}
                   metrics={computedMetrics}
@@ -285,6 +320,14 @@ export default function App() {
             element={
               <ProtectedRoute allowedRoles={SECTION_ALLOWED_ROLES.clients}>
                 <ClientsPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/team"
+            element={
+              <ProtectedRoute allowedRoles={SECTION_ALLOWED_ROLES.team}>
+                <TeamManagementPage />
               </ProtectedRoute>
             }
           />

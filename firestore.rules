@@ -21,6 +21,10 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidTokenHash(hash) {
+      return hash is string && hash.size() == 64 && hash.matches('^[a-f0-9]{64}$');
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -29,14 +33,9 @@ service cloud.firestore {
       return resource.data;
     }
 
-    function isBootstrapAdmin() {
-      return isVerifiedUser() && request.auth.token.email == 'kaustubhd239@gmail.com';
-    }
-
+    // No hardcoded administrator email; trusted admins exist strictly in /admins/{uid}.
     function isAdmin() {
-      return isBootstrapAdmin() || (
-        isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
-      );
+      return isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
     }
 
     function isOwner(userId) {
@@ -55,6 +54,10 @@ service cloud.firestore {
       return !(field in data) || isValidId(data[field]);
     }
 
+    function isOptionalTokenHash(data, field) {
+      return !(field in data) || isValidTokenHash(data[field]);
+    }
+
     function isValidCategory(cat) {
       return cat is string && cat in ['GST', 'Direct Tax', 'Audit', 'ROC'];
     }
@@ -63,13 +66,37 @@ service cloud.firestore {
       return status is string && status in ['pending', 'received', 'processing', 'verified', 'flagged', 'rejected'];
     }
 
+    function hasVerifiedEmailMatch(targetEmail) {
+      return isVerifiedUser()
+        && request.auth.token.email is string
+        && targetEmail is string
+        && request.auth.token.email.lower() == targetEmail.lower();
+    }
+
     // Firm membership helpers (Master Gate)
     function memberPath(firmId, uid) {
       return /databases/$(database)/documents/firms/$(firmId)/members/$(uid);
     }
 
+    function firmPath(firmId) {
+      return /databases/$(database)/documents/firms/$(firmId);
+    }
+
+    function ownerSentinelPath(uid) {
+      return /databases/$(database)/documents/firmOwners/$(uid);
+    }
+
+    function invitationPath(firmId, invitationId) {
+      return /databases/$(database)/documents/firms/$(firmId)/invitations/$(invitationId);
+    }
+
+    function tokenPath(tokenHash) {
+      return /databases/$(database)/documents/invitationTokens/$(tokenHash);
+    }
+
     function isFirmMember(firmId) {
       return isVerifiedUser()
+        && isValidId(firmId)
         && exists(memberPath(firmId, request.auth.uid))
         && get(memberPath(firmId, request.auth.uid)).data.active == true;
     }
@@ -83,21 +110,18 @@ service cloud.firestore {
     }
 
     function isFirmStaff(firmId) {
-      return isAdmin() || (
-        isFirmMember(firmId) && getMemberRole(firmId) in ['partner', 'manager', 'staff']
-      );
+      return (isFirmMember(firmId) && getMemberRole(firmId) in ['partner', 'manager', 'staff'])
+        || isAdmin();
     }
 
     function isFirmPartner(firmId) {
-      return isAdmin() || (
-        isFirmMember(firmId) && getMemberRole(firmId) == 'partner'
-      );
+      return (isFirmMember(firmId) && getMemberRole(firmId) == 'partner')
+        || isAdmin();
     }
 
     function isFirmPartnerOrManager(firmId) {
-      return isAdmin() || (
-        isFirmMember(firmId) && getMemberRole(firmId) in ['partner', 'manager']
-      );
+      return (isFirmMember(firmId) && getMemberRole(firmId) in ['partner', 'manager'])
+        || isAdmin();
     }
 
     function isFirmStaffOnly(firmId) {
@@ -107,6 +131,7 @@ service cloud.firestore {
     function isAssignedToClient(data) {
       return data.partnerId == request.auth.uid
         || data.managerId == request.auth.uid
+        || data.staffId == request.auth.uid
         || data.createdBy == request.auth.uid;
     }
 
@@ -129,7 +154,10 @@ service cloud.firestore {
       return data.firmId == firmId
         && isValidId(data.firmId)
         && isStringBetween(data.name, 1, 160)
-        && isStringBetween(data.registrationNo, 1, 64)
+        && isOptionalStringMax(data, 'registrationNo', 64)
+        && isOptionalStringMax(data, 'firmEmail', 180)
+        && isOptionalStringMax(data, 'contactPhone', 32)
+        && isOptionalStringMax(data, 'officeAddress', 400)
         && isOptionalStringMax(data, 'officeSummary', 160)
         && isStringBetween(data.financialYear, 1, 32)
         && isValidId(data.ownerId)
@@ -137,15 +165,68 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidFirmOwner(data, userId) {
+      return data.userId == userId
+        && isValidId(data.userId)
+        && isValidId(data.firmId)
+        && data.createdAt is timestamp;
+    }
+
     function isValidFirmMember(data, firmId, userId) {
       return data.userId == userId
         && isValidId(data.userId)
         && data.firmId == firmId
         && isValidId(data.firmId)
+        && isOptionalStringMax(data, 'displayName', 120)
+        && isOptionalStringMax(data, 'email', 180)
         && data.role is string && data.role in ['partner', 'manager', 'staff', 'client']
         && isOptionalId(data, 'clientId')
         && (data.role != 'client' || ('clientId' in data && isValidId(data.clientId)))
+        && isOptionalId(data, 'invitationId')
+        && isOptionalTokenHash(data, 'invitationTokenHash')
+        && isOptionalId(data, 'invitedBy')
         && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInvitation(data, firmId, invitationId) {
+      return data.invitationId == invitationId
+        && isValidId(data.invitationId)
+        && data.firmId == firmId
+        && isValidId(data.firmId)
+        && isStringBetween(data.firmName, 1, 160)
+        && isStringBetween(data.invitedEmail, 3, 180)
+        && isOptionalStringMax(data, 'inviteeName', 120)
+        && data.role is string && data.role in ['partner', 'manager', 'staff', 'client']
+        && isOptionalId(data, 'clientId')
+        && (data.role != 'client' || ('clientId' in data && isValidId(data.clientId)))
+        && isOptionalStringMax(data, 'clientName', 180)
+        && data.status is string && data.status in ['pending', 'accepted', 'cancelled']
+        && isValidTokenHash(data.tokenHash)
+        && isValidId(data.invitedBy)
+        && isOptionalId(data, 'acceptedBy')
+        && data.expiresAt is timestamp
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInvitationToken(data, tokenHash) {
+      return data.tokenHash == tokenHash
+        && isValidTokenHash(data.tokenHash)
+        && isValidId(data.invitationId)
+        && isValidId(data.firmId)
+        && isStringBetween(data.firmName, 1, 160)
+        && isStringBetween(data.invitedEmail, 3, 180)
+        && data.role is string && data.role in ['partner', 'manager', 'staff', 'client']
+        && isOptionalId(data, 'clientId')
+        && (data.role != 'client' || ('clientId' in data && isValidId(data.clientId)))
+        && isOptionalStringMax(data, 'clientName', 180)
+        && data.status is string && data.status in ['pending', 'accepted', 'cancelled']
+        && isValidId(data.invitedBy)
+        && isOptionalId(data, 'acceptedBy')
+        && (!('acceptedAt' in data) || data.acceptedAt is timestamp)
+        && data.expiresAt is timestamp
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -156,6 +237,14 @@ service cloud.firestore {
         && isStringBetween(data.displayName, 1, 120)
         && isOptionalStringMax(data, 'title', 80)
         && isOptionalId(data, 'activeFirmId')
+        && isOptionalId(data, 'ownedFirmId')
+        && (
+          !('firmIds' in data) || (
+            data.firmIds is list
+            && data.firmIds.size() <= 10
+            && (data.firmIds.size() == 0 || isValidId(data.firmIds[0]))
+          )
+        )
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -178,6 +267,7 @@ service cloud.firestore {
         && isStringBetween(data.clientCode, 1, 32)
         && isStringBetween(data.name, 1, 180)
         && isStringBetween(data.entityType, 1, 64)
+        && (!('category' in data) || isValidCategory(data.category))
         && isOptionalStringMax(data, 'taxId', 32)
         && (
           !('assignedServices' in data) || (
@@ -187,8 +277,11 @@ service cloud.firestore {
           )
         )
         && data.status is string && data.status in ['active', 'inactive']
+        && (!('invitationStatus' in data) || (data.invitationStatus is string && data.invitationStatus in ['none', 'pending', 'active']))
+        && (!('hasPortalAccess' in data) || data.hasPortalAccess is bool)
         && isOptionalId(data, 'partnerId')
         && isOptionalId(data, 'managerId')
+        && isOptionalId(data, 'staffId')
         && isValidId(data.createdBy)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -202,8 +295,13 @@ service cloud.firestore {
         && isOptionalStringMax(data, 'email', 180)
         && isOptionalStringMax(data, 'phone', 32)
         && isOptionalStringMax(data, 'contactName', 120)
+        && isOptionalStringMax(data, 'address', 400)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidProcessingStatus(status) {
+      return status is string && status in ['not_started', 'received', 'processing', 'completed', 'failed'];
     }
 
     function isValidRequirement(data, firmId, requirementId) {
@@ -212,12 +310,65 @@ service cloud.firestore {
         && data.firmId == firmId
         && isValidId(data.firmId)
         && isValidId(data.clientId)
+        && isOptionalStringMax(data, 'clientName', 180)
         && isStringBetween(data.title, 1, 200)
         && isValidCategory(data.category)
+        && isOptionalStringMax(data, 'documentType', 120)
+        && isOptionalStringMax(data, 'description', 1000)
+        && isOptionalStringMax(data, 'instructions', 1500)
+        && isOptionalStringMax(data, 'financialPeriod', 64)
         && isOptionalStringMax(data, 'engagement', 160)
+        && isOptionalId(data, 'templateId')
         && isOptionalId(data, 'assignedUserId')
+        && isOptionalId(data, 'assignedTo')
+        && isOptionalStringMax(data, 'assignedToName', 120)
         && isStringBetween(data.dueDate, 1, 32)
         && isValidDocStatus(data.status)
+        && (!('processingStatus' in data) || isValidProcessingStatus(data.processingStatus))
+        && isOptionalStringMax(data, 'statusNote', 500)
+        && (!('cancelled' in data) || data.cancelled is bool)
+        && (!('cancelledAt' in data) || data.cancelledAt is timestamp)
+        && isOptionalId(data, 'cancelledBy')
+        && isOptionalStringMax(data, 'cancelledReason', 500)
+        && isOptionalId(data, 'latestDocumentId')
+        && (!('lastSubmittedAt' in data) || data.lastSubmittedAt is timestamp)
+        && isOptionalId(data, 'lastSubmittedBy')
+        && isOptionalStringMax(data, 'lastSubmittedByName', 120)
+        && (!('documentCount' in data) || (data.documentCount is number && data.documentCount >= 0 && data.documentCount <= 1000))
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRequirementHistory(data, firmId, requirementId, historyId) {
+      return data.historyId == historyId
+        && isValidId(data.historyId)
+        && data.firmId == firmId
+        && isValidId(data.firmId)
+        && isValidId(data.clientId)
+        && data.requirementId == requirementId
+        && isValidId(data.requirementId)
+        && isValidId(data.actorId)
+        && isOptionalStringMax(data, 'actorName', 120)
+        && data.action is string && data.action in ['created', 'updated', 'status_changed', 'assigned', 'cancelled', 'document_received', 'document_replaced']
+        && isStringBetween(data.summary, 1, 500)
+        && (!('previousStatus' in data) || isValidDocStatus(data.previousStatus))
+        && (!('nextStatus' in data) || isValidDocStatus(data.nextStatus))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidRequirementTemplate(data, firmId, templateId) {
+      return data.templateId == templateId
+        && isValidId(data.templateId)
+        && data.firmId == firmId
+        && isValidId(data.firmId)
+        && isStringBetween(data.name, 1, 160)
+        && isValidCategory(data.category)
+        && isStringBetween(data.documentType, 1, 120)
+        && isOptionalStringMax(data, 'description', 1000)
+        && isOptionalStringMax(data, 'instructions', 1500)
+        && isOptionalStringMax(data, 'defaultFinancialPeriod', 64)
+        && data.active is bool
         && isValidId(data.createdBy)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -229,16 +380,55 @@ service cloud.firestore {
         && data.firmId == firmId
         && isValidId(data.firmId)
         && isValidId(data.clientId)
+        && isOptionalStringMax(data, 'clientName', 180)
         && isOptionalId(data, 'requirementId')
+        && isOptionalStringMax(data, 'requirementTitle', 200)
+        && isOptionalStringMax(data, 'documentType', 120)
+        && isOptionalStringMax(data, 'financialPeriod', 64)
         && isStringBetween(data.fileName, 1, 240)
+        && isOptionalStringMax(data, 'originalFileName', 240)
         && data.mimeType is string && data.mimeType in ['application/pdf', 'image/jpeg', 'image/png']
         && data.sizeBytes is number && data.sizeBytes > 0 && data.sizeBytes <= 26214400
+        && (!('fileSize' in data) || (data.fileSize is number && data.fileSize > 0 && data.fileSize <= 26214400))
         && isValidCategory(data.category)
-        && isStringBetween(data.storageKey, 1, 300)
+        && isStringBetween(data.storageKey, 1, 500)
+        && isOptionalStringMax(data, 'storagePath', 500)
+        && (!('sha256' in data) || isValidTokenHash(data.sha256))
         && isValidDocStatus(data.status)
+        && (!('documentStatus' in data) || isValidDocStatus(data.documentStatus))
+        && (!('version' in data) || (data.version is number && data.version >= 1 && data.version <= 1000))
+        && (!('isLatestVersion' in data) || data.isLatestVersion is bool)
+        && isOptionalId(data, 'previousDocumentId')
+        && isOptionalId(data, 'replacedByDocumentId')
+        && isOptionalStringMax(data, 'note', 500)
+        && (!('archived' in data) || data.archived is bool)
+        && (!('archivedAt' in data) || data.archivedAt is timestamp)
+        && isOptionalId(data, 'archivedBy')
+        && isOptionalStringMax(data, 'archiveReason', 500)
         && isValidId(data.uploadedBy)
+        && isOptionalStringMax(data, 'uploadedByName', 120)
+        && (!('uploadedByRole' in data) || (data.uploadedByRole is string && data.uploadedByRole in ['partner', 'manager', 'staff', 'client']))
+        && (!('uploadedAt' in data) || data.uploadedAt is timestamp)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidDocumentHistory(data, firmId, documentId, historyId) {
+      return data.historyId == historyId
+        && isValidId(data.historyId)
+        && data.firmId == firmId
+        && isValidId(data.firmId)
+        && isValidId(data.clientId)
+        && isValidId(data.requirementId)
+        && data.documentId == documentId
+        && isValidId(data.documentId)
+        && isValidId(data.actorId)
+        && isOptionalStringMax(data, 'actorName', 120)
+        && data.actorRole is string && data.actorRole in ['partner', 'manager', 'staff', 'client']
+        && data.action is string && data.action in ['uploaded', 'upload_failed', 'viewed', 'downloaded', 'replaced', 'archived', 'deleted']
+        && isStringBetween(data.summary, 1, 500)
+        && data.version is number && data.version >= 1 && data.version <= 1000
+        && data.createdAt is timestamp;
     }
 
     function isValidVerification(data, firmId, verificationId) {
@@ -309,6 +499,93 @@ service cloud.firestore {
     }
 
     // -------------------------------------------------------------------------
+    // Firm Owner Idempotency Sentinel (one initial firm creation per user)
+    // -------------------------------------------------------------------------
+    match /firmOwners/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId) && isVerifiedUser();
+      allow list, update, delete: if false;
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidFirmOwner(incoming(), userId)
+        && incoming().keys().hasAll(['userId', 'firmId', 'createdAt'])
+        && incoming().keys().hasOnly(['userId', 'firmId', 'createdAt'])
+        && incoming().createdAt == request.time
+        && !exists(ownerSentinelPath(userId))
+        && !exists(firmPath(incoming().firmId))
+        && existsAfter(firmPath(incoming().firmId))
+        && getAfter(firmPath(incoming().firmId)).data.ownerId == request.auth.uid;
+    }
+
+    // -------------------------------------------------------------------------
+    // Single-Use Hashed Invitation Tokens (never enumerable)
+    // -------------------------------------------------------------------------
+    match /invitationTokens/{tokenHash} {
+      allow list, delete: if false;
+
+      allow get: if isValidTokenHash(tokenHash) && isSignedIn() && (
+        isFirmPartnerOrManager(existing().firmId)
+        || hasVerifiedEmailMatch(existing().invitedEmail)
+      );
+
+      allow create: if isVerifiedUser()
+        && isValidTokenHash(tokenHash)
+        && isValidInvitationToken(incoming(), tokenHash)
+        && incoming().keys().hasAll(['tokenHash', 'invitationId', 'firmId', 'firmName', 'invitedEmail', 'role', 'status', 'invitedBy', 'expiresAt', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['tokenHash', 'invitationId', 'firmId', 'firmName', 'invitedEmail', 'role', 'clientId', 'clientName', 'status', 'invitedBy', 'acceptedBy', 'acceptedAt', 'expiresAt', 'createdAt', 'updatedAt'])
+        && incoming().status == 'pending'
+        && incoming().invitedBy == request.auth.uid
+        && incoming().expiresAt > request.time
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(firmPath(incoming().firmId))
+        && existsAfter(invitationPath(incoming().firmId, incoming().invitationId))
+        && getAfter(invitationPath(incoming().firmId, incoming().invitationId)).data.tokenHash == tokenHash
+        && getAfter(invitationPath(incoming().firmId, incoming().invitationId)).data.role == incoming().role
+        && getAfter(invitationPath(incoming().firmId, incoming().invitationId)).data.invitedEmail == incoming().invitedEmail
+        && (
+          isFirmPartner(incoming().firmId)
+          || (isFirmPartnerOrManager(incoming().firmId) && incoming().role == 'client')
+        );
+
+      allow update: if isVerifiedUser()
+        && isValidTokenHash(tokenHash)
+        && isValidInvitationToken(incoming(), tokenHash)
+        && incoming().tokenHash == existing().tokenHash
+        && incoming().invitationId == existing().invitationId
+        && incoming().firmId == existing().firmId
+        && incoming().firmName == existing().firmName
+        && incoming().invitedEmail == existing().invitedEmail
+        && incoming().role == existing().role
+        && incoming().invitedBy == existing().invitedBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && existing().status == 'pending'
+        && (
+          // Action: Accept single-use invitation (atomic with member creation & invitation update)
+          (
+            hasVerifiedEmailMatch(existing().invitedEmail)
+            && existing().expiresAt > request.time
+            && incoming().status == 'accepted'
+            && incoming().acceptedBy == request.auth.uid
+            && incoming().acceptedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'acceptedBy', 'acceptedAt', 'updatedAt'])
+            && existsAfter(memberPath(existing().firmId, request.auth.uid))
+            && getAfter(memberPath(existing().firmId, request.auth.uid)).data.role == existing().role
+            && getAfter(memberPath(existing().firmId, request.auth.uid)).data.active == true
+            && getAfter(invitationPath(existing().firmId, existing().invitationId)).data.status == 'accepted'
+          )
+          // Action: Cancel pending invitation (or invalidate old token during resend rotation)
+          || (
+            (isFirmPartner(existing().firmId) || (isFirmPartnerOrManager(existing().firmId) && existing().role == 'client'))
+            && incoming().status == 'cancelled'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+    }
+
+    // -------------------------------------------------------------------------
     // Users & Split PII Collection
     // -------------------------------------------------------------------------
     match /users/{userId} {
@@ -320,9 +597,16 @@ service cloud.firestore {
         && isOwner(userId)
         && isValidUser(incoming(), userId)
         && incoming().keys().hasAll(['userId', 'displayName', 'createdAt', 'updatedAt'])
-        && incoming().keys().hasOnly(['userId', 'displayName', 'title', 'activeFirmId', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['userId', 'displayName', 'title', 'activeFirmId', 'ownedFirmId', 'firmIds', 'createdAt', 'updatedAt'])
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && (
+          !('ownedFirmId' in incoming())
+          || (
+            existsAfter(firmPath(incoming().ownedFirmId))
+            && getAfter(firmPath(incoming().ownedFirmId)).data.ownerId == request.auth.uid
+          )
+        );
 
       allow update: if isVerifiedUser()
         && isValidId(userId)
@@ -334,7 +618,16 @@ service cloud.firestore {
           isAdmin()
           || (
             isOwner(userId)
-            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'title', 'activeFirmId', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'title', 'activeFirmId', 'firmIds', 'updatedAt'])
+            && (!('ownedFirmId' in existing()) || incoming().ownedFirmId == existing().ownedFirmId)
+          )
+          || (
+            isOwner(userId)
+            && !('ownedFirmId' in existing())
+            && 'ownedFirmId' in incoming()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'title', 'activeFirmId', 'ownedFirmId', 'firmIds', 'updatedAt'])
+            && existsAfter(firmPath(incoming().ownedFirmId))
+            && getAfter(firmPath(incoming().ownedFirmId)).data.ownerId == request.auth.uid
           )
         );
 
@@ -384,11 +677,22 @@ service cloud.firestore {
         && isValidId(firmId)
         && isValidFirm(incoming(), firmId)
         && incoming().ownerId == request.auth.uid
-        && incoming().keys().hasAll(['firmId', 'name', 'registrationNo', 'financialYear', 'ownerId', 'createdAt', 'updatedAt'])
-        && incoming().keys().hasOnly(['firmId', 'name', 'registrationNo', 'officeSummary', 'financialYear', 'ownerId', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasAll(['firmId', 'name', 'financialYear', 'ownerId', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['firmId', 'name', 'registrationNo', 'firmEmail', 'contactPhone', 'officeAddress', 'officeSummary', 'financialYear', 'ownerId', 'createdAt', 'updatedAt'])
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && isAdmin();
+        && !exists(firmPath(firmId))
+        && (
+          isAdmin()
+          || (
+            !exists(ownerSentinelPath(request.auth.uid))
+            && existsAfter(ownerSentinelPath(request.auth.uid))
+            && getAfter(ownerSentinelPath(request.auth.uid)).data.firmId == firmId
+            && existsAfter(memberPath(firmId, request.auth.uid))
+            && getAfter(memberPath(firmId, request.auth.uid)).data.role == 'partner'
+            && getAfter(memberPath(firmId, request.auth.uid)).data.active == true
+          )
+        );
 
       allow update: if isVerifiedUser()
         && isValidId(firmId)
@@ -401,7 +705,7 @@ service cloud.firestore {
           isAdmin()
           || (
             isFirmPartner(firmId)
-            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'registrationNo', 'officeSummary', 'financialYear', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'registrationNo', 'firmEmail', 'contactPhone', 'officeAddress', 'officeSummary', 'financialYear', 'updatedAt'])
           )
         );
 
@@ -419,11 +723,47 @@ service cloud.firestore {
           && isValidId(userId)
           && isValidFirmMember(incoming(), firmId, userId)
           && incoming().keys().hasAll(['userId', 'firmId', 'role', 'active', 'createdAt', 'updatedAt'])
-          && incoming().keys().hasOnly(['userId', 'firmId', 'role', 'clientId', 'active', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['userId', 'firmId', 'displayName', 'email', 'role', 'clientId', 'invitationId', 'invitationTokenHash', 'invitedBy', 'active', 'createdAt', 'updatedAt'])
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
-          && exists(/databases/$(database)/documents/firms/$(firmId))
-          && (isAdmin() || isFirmPartner(firmId));
+          && (
+            // Path A: Atomic first-firm owner bootstrap (cannot attach to any existing firm)
+            (
+              isOwner(userId)
+              && incoming().role == 'partner'
+              && incoming().active == true
+              && !exists(firmPath(firmId))
+              && !exists(ownerSentinelPath(userId))
+              && existsAfter(firmPath(firmId))
+              && getAfter(firmPath(firmId)).data.ownerId == userId
+              && existsAfter(ownerSentinelPath(userId))
+              && getAfter(ownerSentinelPath(userId)).data.firmId == firmId
+            )
+            // Path B: Atomic verified invitation acceptance (role & clientId locked to invitation)
+            || (
+              isOwner(userId)
+              && incoming().active == true
+              && 'invitationTokenHash' in incoming()
+              && isValidTokenHash(incoming().invitationTokenHash)
+              && exists(tokenPath(incoming().invitationTokenHash))
+              && get(tokenPath(incoming().invitationTokenHash)).data.status == 'pending'
+              && get(tokenPath(incoming().invitationTokenHash)).data.expiresAt > request.time
+              && get(tokenPath(incoming().invitationTokenHash)).data.firmId == firmId
+              && hasVerifiedEmailMatch(get(tokenPath(incoming().invitationTokenHash)).data.invitedEmail)
+              && incoming().role == get(tokenPath(incoming().invitationTokenHash)).data.role
+              && (
+                incoming().role != 'client'
+                || incoming().clientId == get(tokenPath(incoming().invitationTokenHash)).data.clientId
+              )
+              && getAfter(tokenPath(incoming().invitationTokenHash)).data.status == 'accepted'
+              && getAfter(tokenPath(incoming().invitationTokenHash)).data.acceptedBy == request.auth.uid
+            )
+            // Path C: Trusted Admin provisioning on existing firm
+            || (
+              exists(firmPath(firmId))
+              && isAdmin()
+            )
+          );
 
         allow update: if isVerifiedUser()
           && isValidId(firmId)
@@ -437,11 +777,80 @@ service cloud.firestore {
             isAdmin()
             || (
               isFirmPartner(firmId)
-              && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'clientId', 'active', 'updatedAt'])
+              && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'clientId', 'active', 'displayName', 'email', 'updatedAt'])
             )
           );
 
         allow delete: if isValidId(firmId) && isValidId(userId) && (isAdmin() || isFirmPartner(firmId));
+      }
+
+      // Firm invitations
+      match /invitations/{invitationId} {
+        allow get: if isValidId(firmId) && isValidId(invitationId) && isFirmPartnerOrManager(firmId);
+        allow list: if isFirmPartnerOrManager(firmId);
+
+        allow create: if isVerifiedUser()
+          && isValidId(firmId)
+          && isValidId(invitationId)
+          && isValidInvitation(incoming(), firmId, invitationId)
+          && incoming().keys().hasAll(['invitationId', 'firmId', 'firmName', 'invitedEmail', 'role', 'status', 'tokenHash', 'invitedBy', 'expiresAt', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['invitationId', 'firmId', 'firmName', 'invitedEmail', 'inviteeName', 'role', 'clientId', 'clientName', 'status', 'tokenHash', 'invitedBy', 'acceptedBy', 'expiresAt', 'createdAt', 'updatedAt'])
+          && incoming().status == 'pending'
+          && incoming().invitedBy == request.auth.uid
+          && incoming().expiresAt > request.time
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(firmPath(firmId))
+          && existsAfter(tokenPath(incoming().tokenHash))
+          && getAfter(tokenPath(incoming().tokenHash)).data.invitationId == invitationId
+          && getAfter(tokenPath(incoming().tokenHash)).data.firmId == firmId
+          && (
+            isFirmPartner(firmId)
+            || (isFirmPartnerOrManager(firmId) && incoming().role == 'client')
+          );
+
+        allow update: if isVerifiedUser()
+          && isValidId(firmId)
+          && isValidId(invitationId)
+          && isValidInvitation(incoming(), firmId, invitationId)
+          && incoming().invitationId == existing().invitationId
+          && incoming().firmId == existing().firmId
+          && incoming().invitedEmail == existing().invitedEmail
+          && incoming().role == existing().role
+          && incoming().invitedBy == existing().invitedBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && existing().status == 'pending'
+          && (
+            // Action: Accept invitation (atomic with token redemption)
+            (
+              incoming().status == 'accepted'
+              && incoming().acceptedBy == request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'acceptedBy', 'updatedAt'])
+              && exists(tokenPath(existing().tokenHash))
+              && get(tokenPath(existing().tokenHash)).data.status == 'pending'
+              && hasVerifiedEmailMatch(get(tokenPath(existing().tokenHash)).data.invitedEmail)
+              && getAfter(tokenPath(existing().tokenHash)).data.status == 'accepted'
+              && getAfter(tokenPath(existing().tokenHash)).data.acceptedBy == request.auth.uid
+            )
+            // Action: Cancel invitation
+            || (
+              (isFirmPartner(firmId) || (isFirmPartnerOrManager(firmId) && existing().role == 'client'))
+              && incoming().status == 'cancelled'
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            )
+            // Action: Resend invitation (rotate tokenHash + extend expiry)
+            || (
+              (isFirmPartner(firmId) || (isFirmPartnerOrManager(firmId) && existing().role == 'client'))
+              && incoming().status == 'pending'
+              && incoming().expiresAt > request.time
+              && incoming().diff(existing()).affectedKeys().hasOnly(['tokenHash', 'expiresAt', 'updatedAt'])
+              && existsAfter(tokenPath(incoming().tokenHash))
+              && getAfter(tokenPath(incoming().tokenHash)).data.invitationId == invitationId
+            )
+          );
+
+        allow delete: if false;
       }
 
       // Clients
@@ -457,6 +866,7 @@ service cloud.firestore {
             && (
               resource.data.managerId == request.auth.uid
               || resource.data.partnerId == request.auth.uid
+              || resource.data.staffId == request.auth.uid
               || resource.data.createdBy == request.auth.uid
             )
           )
@@ -472,10 +882,10 @@ service cloud.firestore {
           && isValidClient(incoming(), firmId, clientId)
           && incoming().createdBy == request.auth.uid
           && incoming().keys().hasAll(['clientId', 'firmId', 'clientCode', 'name', 'entityType', 'status', 'createdBy', 'createdAt', 'updatedAt'])
-          && incoming().keys().hasOnly(['clientId', 'firmId', 'clientCode', 'name', 'entityType', 'taxId', 'assignedServices', 'status', 'partnerId', 'managerId', 'createdBy', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['clientId', 'firmId', 'clientCode', 'name', 'entityType', 'category', 'taxId', 'assignedServices', 'status', 'invitationStatus', 'hasPortalAccess', 'partnerId', 'managerId', 'staffId', 'createdBy', 'createdAt', 'updatedAt'])
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
-          && exists(/databases/$(database)/documents/firms/$(firmId))
+          && exists(firmPath(firmId))
           && isFirmPartnerOrManager(firmId);
 
         allow update: if isVerifiedUser()
@@ -491,7 +901,18 @@ service cloud.firestore {
             isAdmin()
             || (
               isFirmPartnerOrManager(firmId)
-              && incoming().diff(existing()).affectedKeys().hasOnly(['clientCode', 'name', 'entityType', 'taxId', 'assignedServices', 'status', 'partnerId', 'managerId', 'updatedAt'])
+              && incoming().diff(existing()).affectedKeys().hasOnly(['clientCode', 'name', 'entityType', 'category', 'taxId', 'assignedServices', 'status', 'invitationStatus', 'hasPortalAccess', 'partnerId', 'managerId', 'staffId', 'updatedAt'])
+            )
+            // Atomic client invitation acceptance marks portal access active
+            || (
+              incoming().invitationStatus == 'active'
+              && incoming().hasPortalAccess == true
+              && incoming().diff(existing()).affectedKeys().hasOnly(['invitationStatus', 'hasPortalAccess', 'updatedAt'])
+              && !exists(memberPath(firmId, request.auth.uid))
+              && existsAfter(memberPath(firmId, request.auth.uid))
+              && getAfter(memberPath(firmId, request.auth.uid)).data.role == 'client'
+              && getAfter(memberPath(firmId, request.auth.uid)).data.clientId == clientId
+              && getAfter(memberPath(firmId, request.auth.uid)).data.active == true
             )
           );
 
@@ -510,11 +931,14 @@ service cloud.firestore {
             && isValidId(docId)
             && isValidClientContactPrivate(incoming(), firmId, clientId)
             && incoming().keys().hasAll(['clientId', 'firmId', 'createdAt', 'updatedAt'])
-            && incoming().keys().hasOnly(['clientId', 'firmId', 'email', 'phone', 'contactName', 'createdAt', 'updatedAt'])
+            && incoming().keys().hasOnly(['clientId', 'firmId', 'email', 'phone', 'contactName', 'address', 'createdAt', 'updatedAt'])
             && incoming().createdAt == request.time
             && incoming().updatedAt == request.time
-            && exists(/databases/$(database)/documents/firms/$(firmId)/clients/$(clientId))
-            && isFirmStaff(firmId);
+            && (
+              exists(/databases/$(database)/documents/firms/$(firmId)/clients/$(clientId))
+              || existsAfter(/databases/$(database)/documents/firms/$(firmId)/clients/$(clientId))
+            )
+            && isFirmPartnerOrManager(firmId);
 
           allow update: if isVerifiedUser()
             && isValidId(firmId)
@@ -528,13 +952,50 @@ service cloud.firestore {
             && (
               isAdmin()
               || (
-                isFirmStaff(firmId)
-                && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'phone', 'contactName', 'updatedAt'])
+                isFirmPartnerOrManager(firmId)
+                && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'phone', 'contactName', 'address', 'updatedAt'])
               )
             );
 
           allow delete: if isValidId(firmId) && isValidId(clientId) && isValidId(docId) && (isAdmin() || isFirmPartner(firmId));
         }
+      }
+
+      // Firm-customizable Requirement Templates
+      match /requirementTemplates/{templateId} {
+        allow get: if isValidId(firmId) && isValidId(templateId) && isFirmStaff(firmId);
+        allow list: if isFirmStaff(firmId);
+
+        allow create: if isVerifiedUser()
+          && isValidId(firmId)
+          && isValidId(templateId)
+          && isValidRequirementTemplate(incoming(), firmId, templateId)
+          && incoming().createdBy == request.auth.uid
+          && incoming().keys().hasAll(['templateId', 'firmId', 'name', 'category', 'documentType', 'active', 'createdBy', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['templateId', 'firmId', 'name', 'category', 'documentType', 'description', 'instructions', 'defaultFinancialPeriod', 'active', 'createdBy', 'createdAt', 'updatedAt'])
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(firmPath(firmId))
+          && isFirmPartnerOrManager(firmId);
+
+        allow update: if isVerifiedUser()
+          && isValidId(firmId)
+          && isValidId(templateId)
+          && isValidRequirementTemplate(incoming(), firmId, templateId)
+          && incoming().templateId == existing().templateId
+          && incoming().firmId == existing().firmId
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin()
+            || (
+              isFirmPartnerOrManager(firmId)
+              && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'documentType', 'description', 'instructions', 'defaultFinancialPeriod', 'active', 'updatedAt'])
+            )
+          );
+
+        allow delete: if isValidId(firmId) && isValidId(templateId) && (isAdmin() || isFirmPartner(firmId));
       }
 
       // Document Requirements
@@ -543,7 +1004,11 @@ service cloud.firestore {
           isFirmPartnerOrManager(firmId)
           || (
             isFirmStaffOnly(firmId)
-            && (existing().assignedUserId == request.auth.uid || existing().createdBy == request.auth.uid)
+            && (
+              existing().assignedUserId == request.auth.uid
+              || existing().assignedTo == request.auth.uid
+              || existing().createdBy == request.auth.uid
+            )
           )
           || isAssignedClientUser(firmId, existing().clientId)
         );
@@ -552,6 +1017,7 @@ service cloud.firestore {
             isFirmStaffOnly(firmId)
             && (
               resource.data.assignedUserId == request.auth.uid
+              || resource.data.assignedTo == request.auth.uid
               || resource.data.createdBy == request.auth.uid
             )
           )
@@ -566,12 +1032,22 @@ service cloud.firestore {
           && isValidId(requirementId)
           && isValidRequirement(incoming(), firmId, requirementId)
           && incoming().createdBy == request.auth.uid
+          && incoming().status == 'pending'
+          && (!('cancelled' in incoming()) || incoming().cancelled == false)
           && incoming().keys().hasAll(['requirementId', 'firmId', 'clientId', 'title', 'category', 'dueDate', 'status', 'createdBy', 'createdAt', 'updatedAt'])
-          && incoming().keys().hasOnly(['requirementId', 'firmId', 'clientId', 'title', 'category', 'engagement', 'assignedUserId', 'dueDate', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly([
+            'requirementId', 'firmId', 'clientId', 'clientName', 'title', 'category',
+            'documentType', 'description', 'instructions', 'financialPeriod', 'engagement',
+            'templateId', 'assignedUserId', 'assignedTo', 'assignedToName', 'dueDate',
+            'status', 'processingStatus', 'statusNote', 'cancelled', 'cancelledAt',
+            'cancelledBy', 'cancelledReason', 'latestDocumentId', 'lastSubmittedAt',
+            'lastSubmittedBy', 'lastSubmittedByName', 'documentCount',
+            'createdBy', 'createdAt', 'updatedAt'
+          ])
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
           && exists(/databases/$(database)/documents/firms/$(firmId)/clients/$(incoming().clientId))
-          && isFirmStaff(firmId);
+          && isFirmPartnerOrManager(firmId);
 
         allow update: if isVerifiedUser()
           && isValidId(firmId)
@@ -586,41 +1062,138 @@ service cloud.firestore {
           && (
             isAdmin()
             || (
-              isFirmStaff(firmId)
-              && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'engagement', 'assignedUserId', 'dueDate', 'status', 'updatedAt'])
+              isFirmPartnerOrManager(firmId)
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'clientName', 'title', 'category', 'documentType', 'description',
+                'instructions', 'financialPeriod', 'engagement', 'templateId',
+                'assignedUserId', 'assignedTo', 'assignedToName', 'dueDate',
+                'status', 'processingStatus', 'statusNote', 'cancelled',
+                'cancelledAt', 'cancelledBy', 'cancelledReason',
+                'latestDocumentId', 'lastSubmittedAt', 'lastSubmittedBy',
+                'lastSubmittedByName', 'documentCount', 'updatedAt'
+              ])
+            )
+            // Atomic document submission transition (cannot overwrite verified or cancel requirement)
+            || (
+              (isAssignedClientUser(firmId, existing().clientId) || isAssignedStaffForClientDoc(firmId, existing().clientId))
+              && existing().status != 'verified'
+              && (!('cancelled' in existing()) || existing().cancelled == false)
+              && incoming().status == 'received'
+              && (!('processingStatus' in incoming()) || incoming().processingStatus == 'received')
+              && 'latestDocumentId' in incoming()
+              && incoming().lastSubmittedBy == request.auth.uid
+              && incoming().lastSubmittedAt == request.time
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'status', 'processingStatus', 'latestDocumentId', 'lastSubmittedAt',
+                'lastSubmittedBy', 'lastSubmittedByName', 'documentCount', 'updatedAt'
+              ])
+              && existsAfter(/databases/$(database)/documents/firms/$(firmId)/documents/$(incoming().latestDocumentId))
+              && getAfter(/databases/$(database)/documents/firms/$(firmId)/documents/$(incoming().latestDocumentId)).data.requirementId == requirementId
+              && getAfter(/databases/$(database)/documents/firms/$(firmId)/documents/$(incoming().latestDocumentId)).data.clientId == existing().clientId
             )
           );
 
         allow delete: if isValidId(firmId) && isValidId(requirementId) && (isAdmin() || isFirmPartner(firmId));
+
+        // Immutable requirement history audit trail
+        match /history/{historyId} {
+          allow get: if isValidId(firmId) && isValidId(requirementId) && isValidId(historyId) && (
+            isFirmPartnerOrManager(firmId)
+            || (
+              isFirmStaffOnly(firmId)
+              && exists(/databases/$(database)/documents/firms/$(firmId)/requirements/$(requirementId))
+              && (
+                get(/databases/$(database)/documents/firms/$(firmId)/requirements/$(requirementId)).data.assignedUserId == request.auth.uid
+                || get(/databases/$(database)/documents/firms/$(firmId)/requirements/$(requirementId)).data.assignedTo == request.auth.uid
+                || get(/databases/$(database)/documents/firms/$(firmId)/requirements/$(requirementId)).data.createdBy == request.auth.uid
+              )
+            )
+          );
+          allow list: if isFirmPartnerOrManager(firmId)
+            || (
+              isFirmStaffOnly(firmId)
+              && exists(/databases/$(database)/documents/firms/$(firmId)/requirements/$(requirementId))
+              && (
+                get(/databases/$(database)/documents/firms/$(firmId)/requirements/$(requirementId)).data.assignedUserId == request.auth.uid
+                || get(/databases/$(database)/documents/firms/$(firmId)/requirements/$(requirementId)).data.assignedTo == request.auth.uid
+                || get(/databases/$(database)/documents/firms/$(firmId)/requirements/$(requirementId)).data.createdBy == request.auth.uid
+              )
+            );
+
+          allow create: if isVerifiedUser()
+            && isValidId(firmId)
+            && isValidId(requirementId)
+            && isValidId(historyId)
+            && isValidRequirementHistory(incoming(), firmId, requirementId, historyId)
+            && incoming().actorId == request.auth.uid
+            && incoming().keys().hasAll(['historyId', 'firmId', 'clientId', 'requirementId', 'actorId', 'action', 'summary', 'createdAt'])
+            && incoming().keys().hasOnly(['historyId', 'firmId', 'clientId', 'requirementId', 'actorId', 'actorName', 'action', 'summary', 'previousStatus', 'nextStatus', 'createdAt'])
+            && incoming().createdAt == request.time
+            && (
+              exists(/databases/$(database)/documents/firms/$(firmId)/requirements/$(requirementId))
+              || existsAfter(/databases/$(database)/documents/firms/$(firmId)/requirements/$(requirementId))
+            )
+            && (
+              isFirmPartnerOrManager(firmId)
+              || (
+                incoming().action in ['document_received', 'document_replaced']
+                && (
+                  isAssignedClientUser(firmId, incoming().clientId)
+                  || isAssignedStaffForClientDoc(firmId, incoming().clientId)
+                )
+              )
+            );
+
+          allow update, delete: if false;
+        }
       }
 
-      // Documents metadata
+      // Documents metadata (binaries stored strictly in Cloud Storage)
       match /documents/{documentId} {
         allow get: if isValidId(firmId) && isValidId(documentId) && (
-          isFirmStaff(firmId) || isAssignedClientUser(firmId, existing().clientId)
+          isFirmPartnerOrManager(firmId)
+          || isAssignedStaffForClientDoc(firmId, existing().clientId)
+          || (isFirmStaffOnly(firmId) && existing().uploadedBy == request.auth.uid)
+          || isAssignedClientUser(firmId, existing().clientId)
         );
-        allow list: if isFirmStaff(firmId) || (
-          isFirmMember(firmId)
-          && getMemberRole(firmId) == 'client'
-          && resource.data.clientId == getMemberClientId(firmId)
-        );
+        allow list: if isFirmPartnerOrManager(firmId)
+          || (
+            isFirmStaffOnly(firmId)
+            && (
+              resource.data.uploadedBy == request.auth.uid
+              || isAssignedStaffForClientDoc(firmId, resource.data.clientId)
+            )
+          )
+          || (
+            isFirmMember(firmId)
+            && getMemberRole(firmId) == 'client'
+            && resource.data.clientId == getMemberClientId(firmId)
+          );
 
         allow create: if isVerifiedUser()
           && isValidId(firmId)
           && isValidId(documentId)
           && isValidDocument(incoming(), firmId, documentId)
           && incoming().uploadedBy == request.auth.uid
+          && incoming().status == 'received'
+          && (!('documentStatus' in incoming()) || incoming().documentStatus == 'received')
           && incoming().keys().hasAll(['documentId', 'firmId', 'clientId', 'fileName', 'mimeType', 'sizeBytes', 'category', 'storageKey', 'status', 'uploadedBy', 'createdAt', 'updatedAt'])
-          && incoming().keys().hasOnly(['documentId', 'firmId', 'clientId', 'requirementId', 'fileName', 'mimeType', 'sizeBytes', 'category', 'storageKey', 'status', 'uploadedBy', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly([
+            'documentId', 'firmId', 'clientId', 'clientName', 'requirementId', 'requirementTitle',
+            'documentType', 'financialPeriod', 'fileName', 'originalFileName', 'mimeType',
+            'sizeBytes', 'fileSize', 'category', 'storageKey', 'storagePath', 'sha256',
+            'status', 'documentStatus', 'version', 'isLatestVersion', 'previousDocumentId',
+            'replacedByDocumentId', 'note', 'archived', 'archivedAt', 'archivedBy',
+            'archiveReason', 'uploadedBy', 'uploadedByName', 'uploadedByRole',
+            'uploadedAt', 'createdAt', 'updatedAt'
+          ])
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
           && exists(/databases/$(database)/documents/firms/$(firmId)/clients/$(incoming().clientId))
           && (
-            isFirmStaff(firmId)
-            || (
-              isAssignedClientUser(firmId, incoming().clientId)
-              && incoming().status == 'received'
-            )
+            isFirmPartnerOrManager(firmId)
+            || isAssignedStaffForClientDoc(firmId, incoming().clientId)
+            || isAssignedClientUser(firmId, incoming().clientId)
           );
 
         allow update: if isVerifiedUser()
@@ -636,12 +1209,63 @@ service cloud.firestore {
           && (
             isAdmin()
             || (
-              isFirmStaff(firmId)
-              && incoming().diff(existing()).affectedKeys().hasOnly(['requirementId', 'category', 'status', 'updatedAt'])
+              isFirmPartnerOrManager(firmId)
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'requirementId', 'category', 'status', 'documentStatus', 'isLatestVersion',
+                'replacedByDocumentId', 'note', 'archived', 'archivedAt', 'archivedBy',
+                'archiveReason', 'updatedAt'
+              ])
+            )
+            || (
+              (isAssignedStaffForClientDoc(firmId, existing().clientId) || isAssignedClientUser(firmId, existing().clientId))
+              && incoming().isLatestVersion == false
+              && 'replacedByDocumentId' in incoming()
+              && incoming().diff(existing()).affectedKeys().hasOnly(['isLatestVersion', 'replacedByDocumentId', 'updatedAt'])
+              && existsAfter(/databases/$(database)/documents/firms/$(firmId)/documents/$(incoming().replacedByDocumentId))
             )
           );
 
         allow delete: if isValidId(firmId) && isValidId(documentId) && (isAdmin() || isFirmPartner(firmId));
+
+        // Immutable document audit & version history
+        match /history/{historyId} {
+          allow get: if isValidId(firmId) && isValidId(documentId) && isValidId(historyId) && (
+            isFirmPartnerOrManager(firmId)
+            || isAssignedStaffForClientDoc(firmId, existing().clientId)
+            || isAssignedClientUser(firmId, existing().clientId)
+          );
+          allow list: if isFirmPartnerOrManager(firmId)
+            || (
+              isFirmStaffOnly(firmId)
+              && isAssignedStaffForClientDoc(firmId, resource.data.clientId)
+            )
+            || (
+              isFirmMember(firmId)
+              && getMemberRole(firmId) == 'client'
+              && resource.data.clientId == getMemberClientId(firmId)
+            );
+
+          allow create: if isVerifiedUser()
+            && isValidId(firmId)
+            && isValidId(documentId)
+            && isValidId(historyId)
+            && isValidDocumentHistory(incoming(), firmId, documentId, historyId)
+            && incoming().actorId == request.auth.uid
+            && incoming().keys().hasAll(['historyId', 'firmId', 'clientId', 'requirementId', 'documentId', 'actorId', 'actorRole', 'action', 'summary', 'version', 'createdAt'])
+            && incoming().keys().hasOnly(['historyId', 'firmId', 'clientId', 'requirementId', 'documentId', 'actorId', 'actorName', 'actorRole', 'action', 'summary', 'version', 'createdAt'])
+            && incoming().createdAt == request.time
+            && (
+              exists(/databases/$(database)/documents/firms/$(firmId)/documents/$(documentId))
+              || existsAfter(/databases/$(database)/documents/firms/$(firmId)/documents/$(documentId))
+            )
+            && (
+              isFirmPartnerOrManager(firmId)
+              || isAssignedStaffForClientDoc(firmId, incoming().clientId)
+              || isAssignedClientUser(firmId, incoming().clientId)
+            );
+
+          allow update, delete: if false;
+        }
       }
 
       // Verifications (terminal state locked for non-admins)
@@ -808,6 +1432,12 @@ service cloud.firestore {
           && incoming().createdAt == request.time
           && (
             (isFirmStaff(firmId) && incoming().actorType in ['staff', 'system'])
+            || (
+              incoming().actorType == 'system'
+              && existsAfter(memberPath(firmId, request.auth.uid))
+              && getAfter(memberPath(firmId, request.auth.uid)).data.active == true
+              && getAfter(memberPath(firmId, request.auth.uid)).data.role in ['partner', 'manager', 'staff']
+            )
             || (
               isFirmMember(firmId)
               && getMemberRole(firmId) == 'client'

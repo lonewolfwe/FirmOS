@@ -3,6 +3,7 @@ import type { NavItem, NavSectionId } from '../types/firmos';
 export const SECTION_PATHS: Record<NavSectionId, string> = {
   overview: '/overview',
   clients: '/clients',
+  team: '/team',
   documents: '/documents',
   requirements: '/requirements',
   verification: '/verification',
