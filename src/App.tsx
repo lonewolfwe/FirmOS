@@ -1,10 +1,29 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AppShell } from './components/layout/AppShell';
+import { Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { MainLayout } from './layouts/MainLayout';
+import { ProtectedRoute } from './components/auth/ProtectedRoute';
+import { AuthLoadingScreen } from './components/auth/AuthLoadingScreen';
 import { DashboardOverview } from './components/dashboard/DashboardOverview';
 import { ClientDetailDrawer } from './components/dashboard/ClientDetailDrawer';
 import { NewRequestModal } from './components/dashboard/NewRequestModal';
-import { ModulePlaceholder } from './components/common/ModulePlaceholder';
 import { Toast } from './components/common/Toast';
+import {
+  AssistantPage,
+  ClientsPage,
+  ClientWorkspacePage,
+  DeadlinesPage,
+  DocumentsPage,
+  ForgotPasswordPage,
+  LoginPage,
+  NotFoundPage,
+  RequirementsPage,
+  SettingsPage,
+  UnauthorizedPage,
+  VerificationPage,
+} from './pages';
+import { useAuth } from './hooks/useAuth';
+import { getDefaultHomeRoute, SECTION_ALLOWED_ROLES } from './lib/permissions';
+import { getSectionFromPathname, getSectionPath } from './routes/routeConfig';
 import {
   CLIENTS_REQUIRING_ATTENTION,
   FIRM_PROFILE,
@@ -26,8 +45,19 @@ import type {
   RequirementItem,
 } from './types/firmos';
 
+function RootRedirect() {
+  const { authReady, isAuthenticated, emailVerified, active, role } = useAuth();
+  if (!authReady) return <AuthLoadingScreen />;
+  if (!isAuthenticated) return <Navigate to="/login" replace />;
+  if (!emailVerified || !active || !role) return <Navigate to="/unauthorized" replace />;
+  return <Navigate to={getDefaultHomeRoute(role)} replace />;
+}
+
 export default function App() {
-  const [activeSection, setActiveSection] = useState<NavSectionId>('overview');
+  const navigate = useNavigate();
+  const location = useLocation();
+  const activeSection = getSectionFromPathname(location.pathname);
+
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [period, setPeriod] = useState<ReportingPeriod>('month');
@@ -49,6 +79,13 @@ export default function App() {
     const timer = window.setTimeout(() => setToastMessage(null), 3200);
     return () => window.clearTimeout(timer);
   }, [toastMessage]);
+
+  const handleNavigateSection = useCallback(
+    (section: NavSectionId) => {
+      navigate(getSectionPath(section));
+    },
+    [navigate]
+  );
 
   const handleSendReminder = useCallback(
     (requirementId: string) => {
@@ -121,27 +158,31 @@ export default function App() {
     [showToast]
   );
 
-  const handleSelectMetric = useCallback((metric: OverviewMetric) => {
-    setActiveSection(metric.targetSection);
-  }, []);
+  const handleSelectMetric = useCallback(
+    (metric: OverviewMetric) => {
+      handleNavigateSection(metric.targetSection);
+    },
+    [handleNavigateSection]
+  );
 
   const handleMarkAllRead = useCallback(() => {
     setNotifications((prev) => prev.map((item) => ({ ...item, read: true })));
   }, []);
 
-  const handleSelectNotification = useCallback((notification: NotificationItem) => {
-    setNotifications((prev) =>
-      prev.map((item) => (item.id === notification.id ? { ...item, read: true } : item))
-    );
-    setActiveSection(notification.targetSection);
-  }, []);
+  const handleSelectNotification = useCallback(
+    (notification: NotificationItem) => {
+      setNotifications((prev) =>
+        prev.map((item) => (item.id === notification.id ? { ...item, read: true } : item))
+      );
+      handleNavigateSection(notification.targetSection);
+    },
+    [handleNavigateSection]
+  );
 
   const handleExportCsv = useCallback(() => {
     exportRequirementsCsv(requirements);
     showToast('Exported pending requirements CSV.');
   }, [requirements, showToast]);
-
-  const activeNavItem = NAV_ITEMS.find((item) => item.id === activeSection) ?? NAV_ITEMS[0];
 
   const baseMetrics = METRICS_BY_PERIOD[period];
   const addedCount = requirements.length - INITIAL_REQUIREMENTS.length;
@@ -154,12 +195,12 @@ export default function App() {
         )
       : baseMetrics;
 
-  return (
-    <>
-      <AppShell
+  const firmShell = (
+    <ProtectedRoute allowedRoles={['partner', 'manager', 'staff']}>
+      <MainLayout
         navItems={NAV_ITEMS}
         activeSection={activeSection}
-        onSelectSection={setActiveSection}
+        onSelectSection={handleNavigateSection}
         firmProfile={FIRM_PROFILE}
         mobileMenuOpen={mobileMenuOpen}
         onOpenMobileMenu={() => setMobileMenuOpen(true)}
@@ -174,36 +215,13 @@ export default function App() {
         deadlines={UPCOMING_DEADLINES}
         onSelectClient={setSelectedClient}
       >
-        {activeSection === 'overview' ? (
-          <DashboardOverview
-            firmProfile={FIRM_PROFILE}
-            period={period}
-            onPeriodChange={setPeriod}
-            metrics={computedMetrics}
-            requirements={requirements}
-            clients={CLIENTS_REQUIRING_ATTENTION}
-            deadlines={UPCOMING_DEADLINES}
-            activityEvents={activityEvents}
-            searchQuery={searchQuery}
-            onSelectMetric={handleSelectMetric}
-            onSendReminder={handleSendReminder}
-            onSelectClient={setSelectedClient}
-            onNavigate={setActiveSection}
-            onOpenNewRequest={() => setNewRequestOpen(true)}
-            onExportCsv={handleExportCsv}
-          />
-        ) : (
-          <ModulePlaceholder
-            item={activeNavItem}
-            onBackToOverview={() => setActiveSection('overview')}
-          />
-        )}
-      </AppShell>
+        <Outlet />
+      </MainLayout>
 
       <ClientDetailDrawer
         client={selectedClient}
         onClose={() => setSelectedClient(null)}
-        onNavigateModule={setActiveSection}
+        onNavigateModule={handleNavigateSection}
         onLogReminder={handleLogClientReminder}
       />
 
@@ -212,6 +230,115 @@ export default function App() {
         onClose={() => setNewRequestOpen(false)}
         onCreate={handleCreateRequest}
       />
+    </ProtectedRoute>
+  );
+
+  return (
+    <>
+      <Routes>
+        {/* Public authentication routes */}
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/unauthorized" element={<UnauthorizedPage />} />
+
+        {/* Role-aware root redirect */}
+        <Route path="/" element={<RootRedirect />} />
+
+        {/* Isolated client workspace route */}
+        <Route
+          path="/workspace"
+          element={
+            <ProtectedRoute allowedRoles={['client']}>
+              <ClientWorkspacePage />
+            </ProtectedRoute>
+          }
+        />
+
+        {/* Protected firm staff routes */}
+        <Route element={firmShell}>
+          <Route
+            path="/overview"
+            element={
+              <ProtectedRoute allowedRoles={SECTION_ALLOWED_ROLES.overview}>
+                <DashboardOverview
+                  firmProfile={FIRM_PROFILE}
+                  period={period}
+                  onPeriodChange={setPeriod}
+                  metrics={computedMetrics}
+                  requirements={requirements}
+                  clients={CLIENTS_REQUIRING_ATTENTION}
+                  deadlines={UPCOMING_DEADLINES}
+                  activityEvents={activityEvents}
+                  searchQuery={searchQuery}
+                  onSelectMetric={handleSelectMetric}
+                  onSendReminder={handleSendReminder}
+                  onSelectClient={setSelectedClient}
+                  onNavigate={handleNavigateSection}
+                  onOpenNewRequest={() => setNewRequestOpen(true)}
+                  onExportCsv={handleExportCsv}
+                />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/clients"
+            element={
+              <ProtectedRoute allowedRoles={SECTION_ALLOWED_ROLES.clients}>
+                <ClientsPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/documents"
+            element={
+              <ProtectedRoute allowedRoles={SECTION_ALLOWED_ROLES.documents}>
+                <DocumentsPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/requirements"
+            element={
+              <ProtectedRoute allowedRoles={SECTION_ALLOWED_ROLES.requirements}>
+                <RequirementsPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/verification"
+            element={
+              <ProtectedRoute allowedRoles={SECTION_ALLOWED_ROLES.verification}>
+                <VerificationPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/deadlines"
+            element={
+              <ProtectedRoute allowedRoles={SECTION_ALLOWED_ROLES.deadlines}>
+                <DeadlinesPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/assistant"
+            element={
+              <ProtectedRoute allowedRoles={SECTION_ALLOWED_ROLES['ai-assistant']}>
+                <AssistantPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/settings"
+            element={
+              <ProtectedRoute allowedRoles={SECTION_ALLOWED_ROLES.settings}>
+                <SettingsPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route path="*" element={<NotFoundPage />} />
+        </Route>
+      </Routes>
 
       <Toast message={toastMessage} onDismiss={() => setToastMessage(null)} />
     </>

@@ -13,7 +13,7 @@ import { TopNav } from './TopNav';
 
 interface AppShellProps {
   navItems: NavItem[];
-  activeSection: NavSectionId;
+  activeSection: NavSectionId | null;
   onSelectSection: (section: NavSectionId) => void;
   firmProfile: FirmProfile;
   mobileMenuOpen: boolean;
@@ -50,14 +50,15 @@ export function AppShell({
   onSelectClient,
   children,
 }: AppShellProps) {
-  const activeItem = navItems.find((item) => item.id === activeSection) ?? navItems[0];
+  const activeItem = activeSection
+    ? navItems.find((item) => item.id === activeSection) ?? null
+    : null;
+  const activeLabel = activeItem ? activeItem.label : 'Page not found';
 
   return (
     <div className="flex min-h-screen bg-[#F6F8FB] text-[#0F172A]">
       <Sidebar
         items={navItems}
-        activeSection={activeSection}
-        onSelectSection={onSelectSection}
         firmProfile={firmProfile}
         mobileOpen={mobileMenuOpen}
         onCloseMobile={onCloseMobileMenu}
@@ -66,7 +67,7 @@ export function AppShell({
       <div className="flex min-w-0 flex-1 flex-col">
         <TopNav
           firmProfile={firmProfile}
-          activeLabel={activeItem.label}
+          activeLabel={activeLabel}
           searchQuery={searchQuery}
           onSearchChange={onSearchChange}
           notifications={notifications}

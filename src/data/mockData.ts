@@ -102,7 +102,7 @@ export const NAV_ITEMS: NavItem[] = [
       'Summarize variance highlights across multi-year trial balances',
       'Generate polite client reminder briefs with exact missing line items',
     ],
-    primaryRoute: '/ai-assistant',
+    primaryRoute: '/assistant',
   },
   {
     id: 'settings',

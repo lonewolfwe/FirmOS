@@ -13,5 +13,6 @@ export { RecentActivityFeed } from './dashboard/RecentActivityFeed';
 export { ClientDetailDrawer } from './dashboard/ClientDetailDrawer';
 export { NewRequestModal } from './dashboard/NewRequestModal';
 
+export { ModulePageLayout } from './common/ModulePageLayout';
 export { ModulePlaceholder } from './common/ModulePlaceholder';
 export { Toast } from './common/Toast';

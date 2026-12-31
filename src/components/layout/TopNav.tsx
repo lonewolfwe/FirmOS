@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Bell, ChevronDown, Menu, Search, X } from 'lucide-react';
+import { Bell, ChevronDown, LogOut, Menu, Search, X } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import type {
   ClientAttentionItem,
   DeadlineItem,
@@ -8,7 +9,9 @@ import type {
   NotificationItem,
   RequirementItem,
 } from '../../types/firmos';
+import { useAuth } from '../../hooks/useAuth';
 import { getInitials } from '../../lib/formatters';
+import { canAccessSection, ROLE_LABELS } from '../../lib/permissions';
 
 interface TopNavProps {
   firmProfile: FirmProfile;
@@ -41,10 +44,22 @@ export function TopNav({
   deadlines,
   onSelectClient,
 }: TopNavProps) {
+  const { displayName, email, role, logout } = useAuth();
+  const navigate = useNavigate();
   const [searchFocused, setSearchFocused] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
-  const [avatarFailed, setAvatarFailed] = useState(false);
+
+  const accountName = displayName || firmProfile.user.name;
+  const accountEmail = email ?? '';
+  const accountRoleLabel = role ? ROLE_LABELS[role] : 'Firm Member';
+  const canOpenSettings = canAccessSection(role, 'settings');
+
+  const handleSignOut = async () => {
+    setProfileOpen(false);
+    await logout();
+    navigate('/login', { replace: true });
+  };
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const searchContainerRef = useRef<HTMLDivElement>(null);
@@ -202,6 +217,7 @@ export function TopNav({
                           key={client.id}
                           type="button"
                           onClick={() => {
+                            onNavigate('clients');
                             onSelectClient(client);
                             setSearchFocused(false);
                           }}
@@ -233,7 +249,7 @@ export function TopNav({
                           key={req.id}
                           type="button"
                           onClick={() => {
-                            onNavigate('overview');
+                            onNavigate('requirements');
                             setSearchFocused(false);
                           }}
                           className="flex w-full items-start justify-between gap-2 rounded-md px-2 py-2 text-left transition-colors hover:bg-[#F6F8FB]"
@@ -365,56 +381,48 @@ export function TopNav({
             aria-expanded={profileOpen}
             aria-label="Account menu"
           >
-            <div className="h-8 w-8 shrink-0 overflow-hidden rounded-md border border-[#CBD5E1] bg-[#0B1F3A]">
-              {!avatarFailed ? (
-                <img
-                  src={firmProfile.user.avatarUrl}
-                  alt={firmProfile.user.name}
-                  referrerPolicy="no-referrer"
-                  onError={() => setAvatarFailed(true)}
-                  className="h-full w-full object-cover object-top"
-                />
-              ) : (
-                <div className="flex h-full w-full items-center justify-center text-[11px] font-semibold text-white">
-                  {getInitials(firmProfile.user.name)}
-                </div>
-              )}
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-md border border-[#CBD5E1] bg-[#0B1F3A] text-[11px] font-semibold text-white">
+              {getInitials(accountName)}
             </div>
             <div className="hidden min-w-0 leading-tight sm:block">
               <p className="truncate text-[13px] font-semibold text-[#0F172A]">
-                {firmProfile.user.name}
+                {accountName}
               </p>
               <p className="truncate text-[11px] text-[#64748B]">
-                {firmProfile.user.role}
+                {accountRoleLabel}
               </p>
             </div>
             <ChevronDown className="hidden h-4 w-4 text-[#64748B] sm:block" aria-hidden="true" />
           </button>
 
           {profileOpen && (
-            <div className="absolute right-0 mt-2 w-[240px] overflow-hidden rounded-lg border border-[#E4E9F0] bg-white shadow-lg">
+            <div className="absolute right-0 mt-2 w-[250px] overflow-hidden rounded-lg border border-[#E4E9F0] bg-white shadow-lg">
               <div className="border-b border-[#E4E9F0] px-4 py-3">
-                <p className="text-[13px] font-semibold text-[#0F172A]">
-                  {firmProfile.user.name}
+                <p className="truncate text-[13px] font-semibold text-[#0F172A]">
+                  {accountName}
                 </p>
                 <p className="mt-0.5 text-[12px] text-[#64748B]">
-                  {firmProfile.user.role} · {firmProfile.user.membershipNo}
+                  {accountRoleLabel}
                 </p>
-                <p className="mt-1 truncate font-mono text-[11px] text-[#64748B]">
-                  {firmProfile.user.email}
-                </p>
+                {accountEmail && (
+                  <p className="mt-1 truncate font-mono text-[11px] text-[#64748B]">
+                    {accountEmail}
+                  </p>
+                )}
               </div>
               <div className="p-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    onNavigate('settings');
-                    setProfileOpen(false);
-                  }}
-                  className="flex w-full items-center rounded-md px-3 py-2 text-left text-[13px] font-medium text-[#334155] transition-colors hover:bg-[#F6F8FB] hover:text-[#0B1F3A]"
-                >
-                  Firm settings
-                </button>
+                {canOpenSettings && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onNavigate('settings');
+                      setProfileOpen(false);
+                    }}
+                    className="flex w-full items-center rounded-md px-3 py-2 text-left text-[13px] font-medium text-[#334155] transition-colors hover:bg-[#F6F8FB] hover:text-[#0B1F3A]"
+                  >
+                    Firm settings
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -424,6 +432,15 @@ export function TopNav({
                   className="flex w-full items-center rounded-md px-3 py-2 text-left text-[13px] font-medium text-[#334155] transition-colors hover:bg-[#F6F8FB] hover:text-[#0B1F3A]"
                 >
                   Practice overview
+                </button>
+                <div className="my-1 border-t border-[#F1F5F9]" />
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-[13px] font-medium text-[#B91C1C] transition-colors hover:bg-[#FEF2F2]"
+                >
+                  <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Sign out</span>
                 </button>
               </div>
             </div>

@@ -1,0 +1,10 @@
+import { Router } from 'express';
+import { apiNotFoundHandler } from '../middleware/errorHandler.ts';
+import { authRouter } from './authRoutes.ts';
+import { healthRouter } from './healthRoutes.ts';
+
+export const apiV1Router = Router();
+
+apiV1Router.use(healthRouter);
+apiV1Router.use('/auth', authRouter);
+apiV1Router.use(apiNotFoundHandler);

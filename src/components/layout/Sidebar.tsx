@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { Link, NavLink } from 'react-router-dom';
 import {
   Building2,
   CalendarClock,
@@ -11,12 +12,13 @@ import {
   X,
 } from 'lucide-react';
 import type { FirmProfile, NavItem, NavSectionId } from '../../types/firmos';
+import { useAuth } from '../../hooks/useAuth';
+import { canAccessSection } from '../../lib/permissions';
+import { getSectionPath } from '../../routes/routeConfig';
 import { FirmLogo } from './FirmLogo';
 
 interface SidebarProps {
   items: NavItem[];
-  activeSection: NavSectionId;
-  onSelectSection: (section: NavSectionId) => void;
   firmProfile: FirmProfile;
   mobileOpen: boolean;
   onCloseMobile: () => void;
@@ -35,8 +37,6 @@ const NAV_ICONS: Record<NavSectionId, typeof LayoutDashboard> = {
 
 export function Sidebar({
   items,
-  activeSection,
-  onSelectSection,
   firmProfile,
   mobileOpen,
   onCloseMobile,
@@ -52,25 +52,22 @@ export function Sidebar({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [mobileOpen, onCloseMobile]);
 
-  const primaryItems = items.filter((item) => item.id !== 'settings');
-  const settingsItem = items.find((item) => item.id === 'settings');
-
-  const handleNavClick = (id: NavSectionId) => {
-    onSelectSection(id);
-    onCloseMobile();
-  };
+  const { role } = useAuth();
+  const visibleItems = items.filter((item) => canAccessSection(role, item.id));
+  const primaryItems = visibleItems.filter((item) => item.id !== 'settings');
+  const settingsItem = visibleItems.find((item) => item.id === 'settings');
 
   const renderSidebarContent = (showCloseButton: boolean) => (
     <div className="flex h-full flex-col bg-[#0B1F3A] text-white">
       <div className="flex h-16 items-center justify-between border-b border-white/10 px-5">
-        <button
-          type="button"
-          onClick={() => handleNavClick('overview')}
+        <Link
+          to={getSectionPath('overview')}
+          onClick={onCloseMobile}
           className="flex items-center rounded-md py-1 text-left focus-visible:outline-white"
           aria-label="Go to FirmOS Overview"
         >
           <FirmLogo variant="light" />
-        </button>
+        </Link>
         {showCloseButton && (
           <button
             type="button"
@@ -87,27 +84,34 @@ export function Sidebar({
         <ul className="space-y-1">
           {primaryItems.map((item) => {
             const Icon = NAV_ICONS[item.id];
-            const isActive = activeSection === item.id;
+            const path = getSectionPath(item.id);
             return (
               <li key={item.id}>
-                <button
-                  type="button"
-                  onClick={() => handleNavClick(item.id)}
-                  aria-current={isActive ? 'page' : undefined}
-                  className={`group flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-[14px] font-medium transition-colors duration-150 whitespace-nowrap ${
-                    isActive
-                      ? 'bg-[#17335A] text-white'
-                      : 'text-[#C2D1E3] hover:bg-white/[0.06] hover:text-white'
-                  }`}
+                <NavLink
+                  to={path}
+                  end={item.id === 'overview'}
+                  onClick={onCloseMobile}
+                  className={({ isActive }) =>
+                    `group flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-[14px] font-medium transition-colors duration-150 whitespace-nowrap focus-visible:outline-white ${
+                      isActive
+                        ? 'bg-[#17335A] text-white'
+                        : 'text-[#C2D1E3] hover:bg-white/[0.06] hover:text-white'
+                    }`
+                  }
                 >
-                  <Icon
-                    className={`h-[17px] w-[17px] shrink-0 transition-colors ${
-                      isActive ? 'text-white' : 'text-[#8FA8C7] group-hover:text-white'
-                    }`}
-                    strokeWidth={isActive ? 2.1 : 1.75}
-                  />
-                  <span className="truncate">{item.label}</span>
-                </button>
+                  {({ isActive }) => (
+                    <>
+                      <Icon
+                        className={`h-[17px] w-[17px] shrink-0 transition-colors ${
+                          isActive ? 'text-white' : 'text-[#8FA8C7] group-hover:text-white'
+                        }`}
+                        strokeWidth={isActive ? 2.1 : 1.75}
+                        aria-hidden="true"
+                      />
+                      <span className="truncate">{item.label}</span>
+                    </>
+                  )}
+                </NavLink>
               </li>
             );
           })}
@@ -117,26 +121,31 @@ export function Sidebar({
       <div className="border-t border-white/10 px-3 py-4">
         {settingsItem && (() => {
           const SettingsIcon = NAV_ICONS[settingsItem.id];
-          const isSettingsActive = activeSection === settingsItem.id;
           return (
-            <button
-              type="button"
-              onClick={() => handleNavClick(settingsItem.id)}
-              aria-current={isSettingsActive ? 'page' : undefined}
-              className={`group mb-4 flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-[14px] font-medium transition-colors duration-150 whitespace-nowrap ${
-                isSettingsActive
-                  ? 'bg-[#17335A] text-white'
-                  : 'text-[#C2D1E3] hover:bg-white/[0.06] hover:text-white'
-              }`}
+            <NavLink
+              to={getSectionPath(settingsItem.id)}
+              onClick={onCloseMobile}
+              className={({ isActive }) =>
+                `group mb-4 flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-[14px] font-medium transition-colors duration-150 whitespace-nowrap focus-visible:outline-white ${
+                  isActive
+                    ? 'bg-[#17335A] text-white'
+                    : 'text-[#C2D1E3] hover:bg-white/[0.06] hover:text-white'
+                }`
+              }
             >
-              <SettingsIcon
-                className={`h-[17px] w-[17px] shrink-0 ${
-                  isSettingsActive ? 'text-white' : 'text-[#8FA8C7] group-hover:text-white'
-                }`}
-                strokeWidth={isSettingsActive ? 2.1 : 1.75}
-              />
-              <span>{settingsItem.label}</span>
-            </button>
+              {({ isActive }) => (
+                <>
+                  <SettingsIcon
+                    className={`h-[17px] w-[17px] shrink-0 ${
+                      isActive ? 'text-white' : 'text-[#8FA8C7] group-hover:text-white'
+                    }`}
+                    strokeWidth={isActive ? 2.1 : 1.75}
+                    aria-hidden="true"
+                  />
+                  <span>{settingsItem.label}</span>
+                </>
+              )}
+            </NavLink>
           );
         })()}
 
