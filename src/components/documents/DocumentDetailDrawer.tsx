@@ -6,6 +6,7 @@ import {
   Eye,
   GitBranch,
   History,
+  ScanText,
   Trash2,
   X,
 } from 'lucide-react';
@@ -21,6 +22,7 @@ import {
   type DocumentRecord,
 } from '../../types/documents';
 import { RequirementStatusBadge } from '../requirements/RequirementStatusBadge';
+import { OcrStatusBadge } from './OcrStatusBadge';
 
 interface DocumentDetailDrawerProps {
   document: DocumentRecord | null;
@@ -29,6 +31,7 @@ interface DocumentDetailDrawerProps {
   onClose: () => void;
   onPreview: (doc: DocumentRecord) => void;
   onDownload: (doc: DocumentRecord) => void;
+  onOpenOcr?: (doc: DocumentRecord) => void;
   onArchive: (doc: DocumentRecord) => void;
   onDelete: (doc: DocumentRecord) => void;
   onSelectVersion: (doc: DocumentRecord) => void;
@@ -41,6 +44,7 @@ export function DocumentDetailDrawer({
   onClose,
   onPreview,
   onDownload,
+  onOpenOcr,
   onArchive,
   onDelete,
   onSelectVersion,
@@ -128,6 +132,16 @@ export function DocumentDetailDrawer({
               <Download className="h-3.5 w-3.5" aria-hidden="true" />
               Download
             </button>
+            {onOpenOcr && (
+              <button
+                type="button"
+                onClick={() => onOpenOcr(document)}
+                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-[#1C406D] bg-[#EFF6FF] px-3.5 text-[13px] font-medium text-[#1C406D] hover:bg-[#DBEAFE]"
+              >
+                <ScanText className="h-3.5 w-3.5" aria-hidden="true" />
+                OCR Review
+              </button>
+            )}
             {canArchive && !document.archived && (
               <button
                 type="button"
@@ -147,6 +161,26 @@ export function DocumentDetailDrawer({
                 <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                 Delete
               </button>
+            )}
+          </div>
+
+          <div className="rounded-lg border border-[#E4E9F0] bg-white p-4">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[#64748B]">
+                OCR Extraction Status
+              </p>
+              <OcrStatusBadge status={document.ocrStatus} confidence={document.ocrConfidence} />
+            </div>
+            {document.ocrDetectedType && (
+              <p className="mt-2 text-[13px] font-medium text-[#0F172A]">
+                Detected Type: {document.ocrDetectedType}
+              </p>
+            )}
+            {document.ocrHasManualCorrections && (
+              <p className="mt-1 text-[11px] text-[#1C406D]">Contains manual CA corrections.</p>
+            )}
+            {document.ocrErrorMessage && (
+              <p className="mt-1 text-[12px] text-[#B91C1C]">{document.ocrErrorMessage}</p>
             )}
           </div>
 

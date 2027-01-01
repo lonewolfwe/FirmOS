@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import type { AuthenticatedContext } from '../middleware/authMiddleware.ts';
+import { buildSafeAuthDiag, type AuthenticatedContext } from '../middleware/authMiddleware.ts';
 import { serverConfig } from '../config/env.ts';
 import { serverRoleHasPermission, type UserRole } from '../config/permissions.ts';
 import { AppError } from '../utils/errors.ts';
@@ -49,7 +49,13 @@ export type DocumentHistoryAction =
   | 'downloaded'
   | 'replaced'
   | 'archived'
-  | 'deleted';
+  | 'deleted'
+  | 'ocr_started'
+  | 'ocr_completed'
+  | 'ocr_failed'
+  | 'ocr_reviewed'
+  | 'ocr_corrected'
+  | 'ocr_retried';
 
 export interface DocumentRecord {
   documentId: string;
@@ -84,6 +90,14 @@ export interface DocumentRecord {
   archivedAt: string | null;
   archivedBy: string | null;
   archiveReason: string;
+  ocrStatus: 'pending' | 'processing' | 'completed' | 'failed' | 'needs_review' | null;
+  ocrDetectedType: string | null;
+  ocrConfidence: number | null;
+  ocrNeedsReview: boolean;
+  ocrHasManualCorrections: boolean;
+  ocrAttemptCount: number;
+  ocrLastProcessedAt: string | null;
+  ocrErrorMessage: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -110,6 +124,7 @@ export interface DocumentListFilters {
   category?: string;
   financialPeriod?: string;
   status?: string;
+  ocrStatus?: string;
   dateFrom?: string;
   dateTo?: string;
   includeArchived?: boolean;
@@ -135,6 +150,19 @@ const VALID_HISTORY_ACTIONS = new Set([
   'replaced',
   'archived',
   'deleted',
+  'ocr_started',
+  'ocr_completed',
+  'ocr_failed',
+  'ocr_reviewed',
+  'ocr_corrected',
+  'ocr_retried',
+]);
+const VALID_OCR_STATUSES = new Set([
+  'pending',
+  'processing',
+  'completed',
+  'failed',
+  'needs_review',
 ]);
 
 function generateId(prefix: string): string {
@@ -210,6 +238,17 @@ function mapDocumentDoc(doc: FirestoreDocument, fallbackFirmId: string): Documen
     archivedAt: readTimestamp(doc, 'archivedAt'),
     archivedBy: readString(doc, 'archivedBy'),
     archiveReason: readString(doc, 'archiveReason') ?? '',
+    ocrStatus: (() => {
+      const raw = readString(doc, 'ocrStatus');
+      return raw && VALID_OCR_STATUSES.has(raw) ? (raw as DocumentRecord['ocrStatus']) : null;
+    })(),
+    ocrDetectedType: readString(doc, 'ocrDetectedType'),
+    ocrConfidence: readNumber(doc, 'ocrConfidence'),
+    ocrNeedsReview: readBool(doc, 'ocrNeedsReview'),
+    ocrHasManualCorrections: readBool(doc, 'ocrHasManualCorrections'),
+    ocrAttemptCount: readNumber(doc, 'ocrAttemptCount') ?? 0,
+    ocrLastProcessedAt: readTimestamp(doc, 'ocrLastProcessedAt'),
+    ocrErrorMessage: readString(doc, 'ocrErrorMessage'),
     createdAt: readTimestamp(doc, 'createdAt') ?? doc.createTime ?? '',
     updatedAt: readTimestamp(doc, 'updatedAt') ?? doc.updateTime ?? '',
   };
@@ -364,6 +403,10 @@ function applyDocumentFilters(
       }
       if (filters.status && filters.status !== 'all' && doc.documentStatus !== filters.status) {
         return false;
+      }
+      if (filters.ocrStatus && filters.ocrStatus !== 'all') {
+        const effectiveOcr = doc.ocrStatus ?? 'pending';
+        if (effectiveOcr !== filters.ocrStatus) return false;
       }
       const dateOnly = (doc.uploadedAt || doc.createdAt || '').slice(0, 10);
       if (filters.dateFrom && dateOnly && dateOnly < filters.dateFrom) return false;
@@ -526,24 +569,37 @@ export async function uploadDocument(
     nextVersion = Math.max(previousDoc.version, 1) + 1;
   } else {
     // Check existing documents for this requirement to keep version numbering monotonic.
+    const versionQueryField =
+      auth.role === 'client'
+        ? 'clientId'
+        : auth.role === 'staff'
+          ? 'uploadedBy'
+          : 'requirementId';
+    const versionQueryValue =
+      auth.role === 'client'
+        ? auth.clientId ?? clientId
+        : auth.role === 'staff'
+          ? auth.uid
+          : requirementId;
     const existingDocs = await runFirestoreQuery(
       `firms/${auth.firmId}`,
       {
         from: [{ collectionId: 'documents' }],
         where: {
           fieldFilter: {
-            field: { fieldPath: 'requirementId' },
+            field: { fieldPath: versionQueryField },
             op: 'EQUAL',
-            value: { stringValue: requirementId },
+            value: { stringValue: versionQueryValue },
           },
         },
-        limit: 50,
+        limit: 100,
       },
-      auth.token
+      auth.token,
+      buildSafeAuthDiag(auth)
     );
     const matching = existingDocs
       .map((d) => mapDocumentDoc(d, auth.firmId!))
-      .filter((d) => d.clientId === clientId);
+      .filter((d) => d.clientId === clientId && d.requirementId === requirementId);
     if (matching.length > 0) {
       const maxVersion = Math.max(...matching.map((d) => d.version));
       nextVersion = maxVersion + 1;
@@ -619,6 +675,8 @@ export async function uploadDocument(
     version: nextVersion,
     isLatestVersion: true,
     archived: false,
+    ocrStatus: 'pending',
+    ocrAttemptCount: 0,
     uploadedBy: auth.uid,
     uploadedByName: actorName,
     uploadedByRole: auth.role,
@@ -809,6 +867,14 @@ export async function uploadDocument(
     archivedAt: null,
     archivedBy: null,
     archiveReason: '',
+    ocrStatus: 'pending',
+    ocrDetectedType: null,
+    ocrConfidence: null,
+    ocrNeedsReview: false,
+    ocrHasManualCorrections: false,
+    ocrAttemptCount: 0,
+    ocrLastProcessedAt: null,
+    ocrErrorMessage: null,
     createdAt: nowIso,
     updatedAt: nowIso,
   };
@@ -864,79 +930,38 @@ export async function listDocuments(
         auth.token
       );
     } else {
-      docs = await listFirestoreCollection(`firms/${auth.firmId}/documents`, auth.token, 200);
+      docs = await listFirestoreCollection(
+        `firms/${auth.firmId}/documents`,
+        auth.token,
+        200,
+        buildSafeAuthDiag(auth)
+      );
     }
   } else if (auth.role === 'staff') {
     const assignedClientIds = await getStaffAssignedClientIds(auth);
-    if (filters.clientId && filters.clientId !== 'all') {
-      if (!assignedClientIds.has(filters.clientId)) {
-        throw new AppError(
-          'You do not have permission to view documents for this client.',
-          403,
-          'FORBIDDEN_CLIENT'
-        );
-      }
-      docs = await runFirestoreQuery(
-        `firms/${auth.firmId}`,
-        {
-          from: [{ collectionId: 'documents' }],
-          where: {
-            fieldFilter: {
-              field: { fieldPath: 'clientId' },
-              op: 'EQUAL',
-              value: { stringValue: filters.clientId },
-            },
-          },
-          limit: 200,
-        },
-        auth.token
+    if (filters.clientId && filters.clientId !== 'all' && !assignedClientIds.has(filters.clientId)) {
+      throw new AppError(
+        'You do not have permission to view documents for this client.',
+        403,
+        'FORBIDDEN_CLIENT'
       );
-    } else {
-      const clientList = Array.from(assignedClientIds).slice(0, 25);
-      const queryPromises: Array<Promise<FirestoreDocument[]>> = clientList.map((cid) =>
-        runFirestoreQuery(
-          `firms/${auth.firmId}`,
-          {
-            from: [{ collectionId: 'documents' }],
-            where: {
-              fieldFilter: {
-                field: { fieldPath: 'clientId' },
-                op: 'EQUAL',
-                value: { stringValue: cid },
-              },
-            },
-            limit: 100,
-          },
-          auth.token
-        )
-      );
-      queryPromises.push(
-        runFirestoreQuery(
-          `firms/${auth.firmId}`,
-          {
-            from: [{ collectionId: 'documents' }],
-            where: {
-              fieldFilter: {
-                field: { fieldPath: 'uploadedBy' },
-                op: 'EQUAL',
-                value: { stringValue: auth.uid },
-              },
-            },
-            limit: 100,
-          },
-          auth.token
-        )
-      );
-      const batches = await Promise.all(queryPromises);
-      const byId = new Map<string, FirestoreDocument>();
-      for (const batch of batches) {
-        for (const d of batch) {
-          const id = readString(d, 'documentId') ?? getDocumentIdFromName(d.name);
-          if (id && !byId.has(id)) byId.set(id, d);
-        }
-      }
-      docs = Array.from(byId.values());
     }
+    docs = await runFirestoreQuery(
+      `firms/${auth.firmId}`,
+      {
+        from: [{ collectionId: 'documents' }],
+        where: {
+          fieldFilter: {
+            field: { fieldPath: 'uploadedBy' },
+            op: 'EQUAL',
+            value: { stringValue: auth.uid },
+          },
+        },
+        limit: 200,
+      },
+      auth.token,
+      buildSafeAuthDiag(auth)
+    );
   } else if (auth.role === 'client') {
     if (!auth.clientId) {
       throw new AppError('Active client workspace required.', 403, 'CLIENT_WORKSPACE_REQUIRED');
@@ -1018,19 +1043,24 @@ export async function listDocumentsByRequirement(
       from: [{ collectionId: 'documents' }],
       where: {
         fieldFilter: {
-          field: { fieldPath: 'requirementId' },
+          field: {
+            fieldPath: auth.role === 'staff' ? 'uploadedBy' : 'requirementId',
+          },
           op: 'EQUAL',
-          value: { stringValue: requirementId },
+          value: {
+            stringValue: auth.role === 'staff' ? auth.uid : requirementId,
+          },
         },
       },
       limit: 100,
     },
-    auth.token
+    auth.token,
+    buildSafeAuthDiag(auth)
   );
 
   return docs
     .map((d) => mapDocumentDoc(d, auth.firmId!))
-    .filter((d) => d.clientId === clientId)
+    .filter((d) => d.clientId === clientId && d.requirementId === requirementId)
     .sort((a, b) => b.version - a.version);
 }
 

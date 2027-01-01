@@ -14,6 +14,7 @@ import {
   listDocumentsByRequirement,
   uploadDocument,
 } from '../services/documentService.ts';
+import { triggerBackgroundOcrForStaffUpload } from '../services/ocrService.ts';
 
 function readQueryString(val: unknown): string | undefined {
   return typeof val === 'string' && val.trim().length > 0 ? val.trim() : undefined;
@@ -59,6 +60,11 @@ export async function uploadDocumentHandler(req: Request, res: Response): Promis
     buffer,
   });
 
+  // Non-blocking OCR start for authorized CA staff uploads (client uploads queue as Pending).
+  if (req.auth.role && req.auth.role !== 'client') {
+    triggerBackgroundOcrForStaffUpload(req.auth, document.documentId);
+  }
+
   res.status(201).json({ document });
 }
 
@@ -71,6 +77,7 @@ export async function listDocumentsHandler(req: Request, res: Response): Promise
     category: readQueryString(req.query.category),
     financialPeriod: readQueryString(req.query.financialPeriod),
     status: readQueryString(req.query.status),
+    ocrStatus: readQueryString(req.query.ocrStatus),
     dateFrom: readQueryString(req.query.dateFrom),
     dateTo: readQueryString(req.query.dateTo),
     includeArchived: req.query.includeArchived === 'true',

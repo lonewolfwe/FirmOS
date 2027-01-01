@@ -156,7 +156,7 @@ export async function getFirestoreDoc(
 
     if (response.status === 403) {
       const errorDetail = await readFirestoreErrorDetail(response);
-      logger.warn('Firestore document read denied', {
+      logger.error('Firestore document read denied', {
         httpStatus: response.status,
         pathPattern: sanitizePathPattern(relativePath),
         ...errorDetail,
@@ -210,7 +210,8 @@ async function readFirestoreErrorDetail(
 export async function listFirestoreCollection(
   relativeCollectionPath: string,
   bearerToken: string,
-  pageSize = 100
+  pageSize = 100,
+  diag?: Record<string, string | number | boolean | null>
 ): Promise<FirestoreDocument[]> {
   const boundedSize = Math.min(Math.max(pageSize, 1), 200);
   const url = `${buildRestBaseUrl()}/${encodeDocumentPath(relativeCollectionPath)}?pageSize=${boundedSize}`;
@@ -230,10 +231,11 @@ export async function listFirestoreCollection(
 
     if (response.status === 403) {
       const errorDetail = await readFirestoreErrorDetail(response);
-      logger.warn('Firestore collection list denied', {
+      logger.error('Firestore collection list denied', {
         httpStatus: response.status,
         pathPattern: sanitizePathPattern(relativeCollectionPath),
         ...errorDetail,
+        ...(diag ? { diag } : {}),
       });
       throw new AppError(
         'You do not have permission to view these records.',
@@ -266,7 +268,8 @@ export async function listFirestoreCollection(
 export async function runFirestoreQuery(
   parentRelativePath: string,
   structuredQuery: Record<string, unknown>,
-  bearerToken: string
+  bearerToken: string,
+  diag?: Record<string, string | number | boolean | null>
 ): Promise<FirestoreDocument[]> {
   const encodedParent = parentRelativePath
     ? `/${encodeDocumentPath(parentRelativePath)}`
@@ -290,10 +293,11 @@ export async function runFirestoreQuery(
 
     if (response.status === 403) {
       const errorDetail = await readFirestoreErrorDetail(response);
-      logger.warn('Firestore query denied', {
+      logger.error('Firestore query denied', {
         httpStatus: response.status,
         pathPattern: sanitizePathPattern(parentRelativePath),
         ...errorDetail,
+        ...(diag ? { diag } : {}),
       });
       throw new AppError(
         'You do not have permission to view these records.',

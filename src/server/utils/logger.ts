@@ -20,11 +20,19 @@ export const logger = {
   },
 
   error(message: string, error?: unknown): void {
+    let serializedError: unknown;
+    if (error instanceof Error) {
+      serializedError = { name: error.name, message: error.message };
+    } else if (error && typeof error === 'object') {
+      serializedError = error;
+    } else {
+      serializedError = String(error ?? '');
+    }
     const entry = {
       level: 'error',
       time: new Date().toISOString(),
       message,
-      error: error instanceof Error ? { name: error.name, message: error.message } : String(error ?? ''),
+      error: serializedError,
     };
     console.error(JSON.stringify(entry));
   },

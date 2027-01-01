@@ -278,6 +278,14 @@
         "archivedAt": { "type": "string", "format": "date-time" },
         "archivedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "archiveReason": { "type": "string", "maxLength": 500 },
+        "ocrStatus": { "type": "string", "enum": ["pending", "processing", "completed", "failed", "needs_review"] },
+        "ocrDetectedType": { "type": "string", "maxLength": 80 },
+        "ocrConfidence": { "type": "number" },
+        "ocrNeedsReview": { "type": "boolean" },
+        "ocrHasManualCorrections": { "type": "boolean" },
+        "ocrAttemptCount": { "type": "number" },
+        "ocrLastProcessedAt": { "type": "string", "format": "date-time" },
+        "ocrErrorMessage": { "type": "string", "maxLength": 500 },
         "uploadedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "uploadedByName": { "type": "string", "maxLength": 120 },
         "uploadedByRole": { "type": "string", "enum": ["partner", "manager", "staff", "client"] },
@@ -300,12 +308,51 @@
         "actorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "actorName": { "type": "string", "maxLength": 120 },
         "actorRole": { "type": "string", "enum": ["partner", "manager", "staff", "client"] },
-        "action": { "type": "string", "enum": ["uploaded", "upload_failed", "viewed", "downloaded", "replaced", "archived", "deleted"] },
+        "action": { "type": "string", "enum": ["uploaded", "upload_failed", "viewed", "downloaded", "replaced", "archived", "deleted", "ocr_started", "ocr_completed", "ocr_failed", "ocr_reviewed", "ocr_corrected", "ocr_retried"] },
         "summary": { "type": "string", "minLength": 1, "maxLength": 500 },
         "version": { "type": "number" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["historyId", "firmId", "clientId", "requirementId", "documentId", "actorId", "actorRole", "action", "summary", "version", "createdAt"]
+    },
+    "DocumentOcrResult": {
+      "title": "DocumentOcrResult",
+      "description": "Structured OCR extraction results, page text, confidence scores, and human correction audit trail isolated by firm and client.",
+      "type": "object",
+      "properties": {
+        "ocrId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "firmId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clientId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "requirementId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "documentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["pending", "processing", "completed", "failed", "needs_review"] },
+        "engineName": { "type": "string", "maxLength": 120 },
+        "engineVersion": { "type": "string", "maxLength": 80 },
+        "detectedDocumentType": { "type": "string", "maxLength": 80 },
+        "classificationConfidence": { "type": "number" },
+        "manualDocumentType": { "type": "string", "maxLength": 80 },
+        "overallConfidence": { "type": "number" },
+        "totalPageCount": { "type": "number" },
+        "processedPageCount": { "type": "number" },
+        "truncatedPages": { "type": "boolean" },
+        "attemptCount": { "type": "number" },
+        "extractedText": { "type": "string", "maxLength": 55000 },
+        "pagesJson": { "type": "string", "maxLength": 120000 },
+        "fieldsJson": { "type": "string", "maxLength": 80000 },
+        "transactionsJson": { "type": "string", "maxLength": 80000 },
+        "correctionsJson": { "type": "string", "maxLength": 60000 },
+        "reviewerNotes": { "type": "string", "maxLength": 2000 },
+        "errorMessage": { "type": "string", "maxLength": 500 },
+        "lastReviewedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "lastReviewedByName": { "type": "string", "maxLength": 120 },
+        "lastReviewedAt": { "type": "string", "format": "date-time" },
+        "startedAt": { "type": "string", "format": "date-time" },
+        "completedAt": { "type": "string", "format": "date-time" },
+        "processedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ocrId", "firmId", "clientId", "documentId", "status", "attemptCount", "createdAt", "updatedAt"]
     },
     "Verification": {
       "title": "Verification",
@@ -435,6 +482,10 @@
     "/firms/{firmId}/documents/{documentId}/history/{historyId}": {
       "schema": { "$ref": "#/entities/DocumentHistory" },
       "description": "Immutable document audit and version history entries."
+    },
+    "/firms/{firmId}/documents/{documentId}/ocr/{ocrId}": {
+      "schema": { "$ref": "#/entities/DocumentOcrResult" },
+      "description": "Tenant-isolated OCR extraction results, confidence scores, and human correction history."
     },
     "/firms/{firmId}/verifications/{verificationId}": {
       "schema": { "$ref": "#/entities/Verification" },

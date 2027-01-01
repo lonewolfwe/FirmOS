@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { serverConfig } from '../config/env.ts';
 import { isValidUserRole, type UserRole } from '../config/permissions.ts';
-import type { AuthenticatedContext } from '../middleware/authMiddleware.ts';
+import { buildSafeAuthDiag, type AuthenticatedContext } from '../middleware/authMiddleware.ts';
 import { AppError } from '../utils/errors.ts';
 import { isEmailProviderConfigured, sendInvitationEmail } from './emailService.ts';
 import {
@@ -395,7 +395,12 @@ export async function switchActiveFirm(auth: AuthenticatedContext, targetFirmId:
 export async function listFirmMembers(auth: AuthenticatedContext) {
   if (!auth.firmId) throw new AppError('Active firm membership is required.', 403, 'MEMBERSHIP_REQUIRED');
 
-  const docs = await listFirestoreCollection(`firms/${auth.firmId}/members`, auth.token, 100);
+  const docs = await listFirestoreCollection(
+    `firms/${auth.firmId}/members`,
+    auth.token,
+    100,
+    buildSafeAuthDiag(auth)
+  );
   return docs
     .map((doc) => ({
       userId: readString(doc, 'userId') ?? getDocumentIdFromName(doc.name),
@@ -502,7 +507,12 @@ export async function updateFirmMember(
 export async function listFirmInvitations(auth: AuthenticatedContext) {
   if (!auth.firmId) throw new AppError('Active firm membership is required.', 403, 'MEMBERSHIP_REQUIRED');
 
-  const docs = await listFirestoreCollection(`firms/${auth.firmId}/invitations`, auth.token, 100);
+  const docs = await listFirestoreCollection(
+    `firms/${auth.firmId}/invitations`,
+    auth.token,
+    100,
+    buildSafeAuthDiag(auth)
+  );
   const nowMs = Date.now();
   return docs
     .map((doc) => {
@@ -1064,7 +1074,12 @@ export async function listFirmClients(auth: AuthenticatedContext) {
   const canReadPrivate = auth.role === 'partner' || auth.role === 'manager';
 
   if (canReadPrivate) {
-    docs = await listFirestoreCollection(`firms/${auth.firmId}/clients`, auth.token, 100);
+    docs = await listFirestoreCollection(
+      `firms/${auth.firmId}/clients`,
+      auth.token,
+      100,
+      buildSafeAuthDiag(auth)
+    );
   } else {
     // Firestore list rules require staff queries to constrain by an assigned UID field.
     const assignmentFields = ['staffId', 'managerId', 'partnerId', 'createdBy'] as const;

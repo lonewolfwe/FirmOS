@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import type { AuthenticatedContext } from '../middleware/authMiddleware.ts';
+import { buildSafeAuthDiag, type AuthenticatedContext } from '../middleware/authMiddleware.ts';
 import { serverRoleHasPermission } from '../config/permissions.ts';
 import {
   PREDEFINED_REQUIREMENT_TEMPLATES,
@@ -311,7 +311,12 @@ export async function listFirmRequirements(
         auth.token
       );
     } else {
-      docs = await listFirestoreCollection(`firms/${auth.firmId}/requirements`, auth.token, 200);
+      docs = await listFirestoreCollection(
+        `firms/${auth.firmId}/requirements`,
+        auth.token,
+        200,
+        buildSafeAuthDiag(auth)
+      );
     }
   } else if (auth.role === 'staff') {
     // Firestore list rules require staff queries to constrain by assigned UID.
@@ -963,7 +968,8 @@ export async function listRequirementTemplates(
   const docs = await listFirestoreCollection(
     `firms/${auth.firmId}/requirementTemplates`,
     auth.token,
-    100
+    100,
+    buildSafeAuthDiag(auth)
   );
   const customTemplates = docs
     .map((doc) => mapTemplateDoc(doc, auth.firmId!))

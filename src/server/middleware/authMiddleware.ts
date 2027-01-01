@@ -196,3 +196,16 @@ export function requirePermission(permission: Permission) {
     next();
   };
 }
+
+export function buildSafeAuthDiag(auth: AuthenticatedContext): Record<string, string | boolean | null> {
+  return {
+    role: auth.role,
+    emailVerified: auth.emailVerified,
+    active: auth.active,
+    hasFirmId: Boolean(auth.firmId),
+    firmDocResolved: Boolean(auth.firmName && auth.firmId && auth.firmName !== auth.firmId),
+    firmIdLen: auth.firmId ? String(auth.firmId.length) : null,
+    firmIdValid: auth.firmId ? /^[a-zA-Z0-9_-]{1,128}$/.test(auth.firmId) : false,
+    uidValid: /^[a-zA-Z0-9_-]{1,128}$/.test(auth.uid),
+  };
+}

@@ -9,6 +9,7 @@ import {
   FileText,
   History,
   RefreshCw,
+  ScanText,
   Search,
   X,
 } from 'lucide-react';
@@ -35,6 +36,8 @@ import {
 import { RequirementStatusBadge } from '../components/requirements/RequirementStatusBadge';
 import { DocumentPreviewModal } from '../components/documents/DocumentPreviewModal';
 import { DocumentDetailDrawer } from '../components/documents/DocumentDetailDrawer';
+import { OcrReviewModal } from '../components/documents/OcrReviewModal';
+import { OcrStatusBadge } from '../components/documents/OcrStatusBadge';
 
 export function DocumentsPage() {
   const { role, firmName } = useAuth();
@@ -55,6 +58,7 @@ export function DocumentsPage() {
   const [category, setCategory] = useState('all');
   const [financialPeriod, setFinancialPeriod] = useState('all');
   const [status, setStatus] = useState('all');
+  const [ocrStatusFilter, setOcrStatusFilter] = useState('all');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [includeArchived, setIncludeArchived] = useState(false);
@@ -63,6 +67,7 @@ export function DocumentsPage() {
   // Overlays
   const [selectedDoc, setSelectedDoc] = useState<DocumentRecord | null>(null);
   const [previewDoc, setPreviewDoc] = useState<DocumentRecord | null>(null);
+  const [ocrReviewDoc, setOcrReviewDoc] = useState<DocumentRecord | null>(null);
   const [archiveTarget, setArchiveTarget] = useState<DocumentRecord | null>(null);
   const [archiveReason, setArchiveReason] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<DocumentRecord | null>(null);
@@ -116,6 +121,7 @@ export function DocumentsPage() {
       if (category !== 'all' && doc.category !== category) return false;
       if (financialPeriod !== 'all' && doc.financialPeriod !== financialPeriod) return false;
       if (status !== 'all' && doc.documentStatus !== status) return false;
+      if (ocrStatusFilter !== 'all' && (doc.ocrStatus ?? 'pending') !== ocrStatusFilter) return false;
       const uploadedDate = (doc.uploadedAt || doc.createdAt || '').slice(0, 10);
       if (dateFrom && uploadedDate && uploadedDate < dateFrom) return false;
       if (dateTo && uploadedDate && uploadedDate > dateTo) return false;
@@ -125,6 +131,7 @@ export function DocumentsPage() {
         doc.clientName.toLowerCase().includes(q) ||
         doc.requirementTitle.toLowerCase().includes(q) ||
         doc.documentType.toLowerCase().includes(q) ||
+        (doc.ocrDetectedType ?? '').toLowerCase().includes(q) ||
         doc.uploadedByName.toLowerCase().includes(q)
       );
     });
@@ -135,6 +142,7 @@ export function DocumentsPage() {
     category,
     financialPeriod,
     status,
+    ocrStatusFilter,
     dateFrom,
     dateTo,
     includeArchived,
@@ -160,6 +168,7 @@ export function DocumentsPage() {
     category !== 'all' ||
     financialPeriod !== 'all' ||
     status !== 'all' ||
+    ocrStatusFilter !== 'all' ||
     Boolean(dateFrom) ||
     Boolean(dateTo) ||
     includeArchived ||
@@ -172,6 +181,7 @@ export function DocumentsPage() {
     setCategory('all');
     setFinancialPeriod('all');
     setStatus('all');
+    setOcrStatusFilter('all');
     setDateFrom('');
     setDateTo('');
     setIncludeArchived(false);
@@ -452,6 +462,19 @@ export function DocumentsPage() {
                 </option>
               ))}
             </select>
+            <select
+              aria-label="Filter by OCR status"
+              value={ocrStatusFilter}
+              onChange={(e) => setOcrStatusFilter(e.target.value)}
+              className="h-8 rounded-md border border-[#CBD5E1] bg-white px-2.5 text-[12px] text-[#334155]"
+            >
+              <option value="all">All OCR statuses</option>
+              <option value="pending">OCR: Pending</option>
+              <option value="processing">OCR: Processing</option>
+              <option value="completed">OCR: Completed</option>
+              <option value="needs_review">OCR: Needs Review</option>
+              <option value="failed">OCR: Failed</option>
+            </select>
             <label className="inline-flex items-center gap-1.5 text-[12px] text-[#64748B]">
               <span>From</span>
               <input
@@ -516,19 +539,20 @@ export function DocumentsPage() {
                 <th className="px-4 py-3">Uploaded By</th>
                 <th className="px-4 py-3">Uploaded Date</th>
                 <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3">OCR</th>
                 <th className="px-4 py-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#F1F5F9]">
               {loading && documents.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-5 py-12 text-center text-[#64748B]">
+                  <td colSpan={9} className="px-5 py-12 text-center text-[#64748B]">
                     Loading documents…
                   </td>
                 </tr>
               ) : filteredDocuments.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-5 py-12 text-center text-[#64748B]">
+                  <td colSpan={9} className="px-5 py-12 text-center text-[#64748B]">
                     No submitted documents found matching the current filters.
                   </td>
                 </tr>
@@ -595,8 +619,25 @@ export function DocumentsPage() {
                       <td className="px-4 py-3.5">
                         <RequirementStatusBadge status={doc.documentStatus} />
                       </td>
+                      <td className="px-4 py-3.5">
+                        <OcrStatusBadge status={doc.ocrStatus} confidence={doc.ocrConfidence} />
+                        {doc.ocrDetectedType && (
+                          <p className="mt-0.5 max-w-[140px] truncate text-[10px] text-[#64748B]">
+                            {doc.ocrDetectedType}
+                          </p>
+                        )}
+                      </td>
                       <td className="px-4 py-3.5 text-right">
                         <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => setOcrReviewDoc(doc)}
+                            title="OCR Review & Extraction"
+                            aria-label={`OCR Review for ${doc.originalFileName}`}
+                            className="rounded p-1.5 text-[#1C406D] hover:bg-[#EFF6FF]"
+                          >
+                            <ScanText className="h-4 w-4" />
+                          </button>
                           <button
                             type="button"
                             onClick={() => setPreviewDoc(doc)}
@@ -642,6 +683,10 @@ export function DocumentsPage() {
         onClose={() => setSelectedDoc(null)}
         onPreview={(doc) => setPreviewDoc(doc)}
         onDownload={(doc) => void handleDownload(doc)}
+        onOpenOcr={(doc) => {
+          setSelectedDoc(null);
+          setOcrReviewDoc(doc);
+        }}
         onArchive={(doc) => {
           setArchiveTarget(doc);
           setArchiveReason('');
@@ -651,6 +696,29 @@ export function DocumentsPage() {
       />
 
       <DocumentPreviewModal document={previewDoc} onClose={() => setPreviewDoc(null)} />
+
+      <OcrReviewModal
+        document={ocrReviewDoc}
+        onClose={() => setOcrReviewDoc(null)}
+        onUpdated={(ocr) => {
+          setDocuments((prev) =>
+            prev.map((d) =>
+              d.documentId === ocr.documentId
+                ? {
+                    ...d,
+                    ocrStatus: ocr.status,
+                    ocrDetectedType: ocr.manualDocumentType ?? ocr.detectedDocumentType,
+                    ocrConfidence: ocr.overallConfidence,
+                    ocrNeedsReview: ocr.status === 'needs_review',
+                    ocrHasManualCorrections: ocr.corrections.length > 0,
+                    ocrAttemptCount: ocr.attemptCount,
+                    ocrErrorMessage: ocr.errorMessage,
+                  }
+                : d
+            )
+          );
+        }}
+      />
 
       {archiveTarget && (
         <div

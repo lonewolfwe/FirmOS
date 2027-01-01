@@ -99,7 +99,10 @@ function sanitizeStorageErrorMessage(raw: unknown): string {
         ? String((raw as { message?: unknown }).message ?? '')
         : '';
   // Never echo keys or long tokens in logs or error text.
-  return msg.replace(/eyJ[a-zA-Z0-9._-]+/g, '[redacted-token]').slice(0, 200);
+  return msg
+    .replace(/eyJ[a-zA-Z0-9._-]+/g, '[redacted-token]')
+    .replace(/sb_secret_[a-zA-Z0-9._-]+/g, '[redacted-secret]')
+    .slice(0, 200);
 }
 
 export function assertSafeObjectPath(storagePath: string): void {
@@ -118,10 +121,13 @@ export async function getStorageStatus(options?: {
   probeBucket?: boolean;
 }): Promise<StorageConfigurationStatus> {
   const { url, serviceRoleKey, bucketName } = resolveSupabaseConfig();
-  const setupInstructions = buildSetupInstructions(bucketName || DEFAULT_BUCKET_NAME);
+  const isValidBucketName = BUCKET_NAME_PATTERN.test(bucketName);
+  const setupInstructions = buildSetupInstructions(
+    isValidBucketName ? bucketName : DEFAULT_BUCKET_NAME
+  );
   const credentialsConfigured = Boolean(url && serviceRoleKey);
 
-  if (!BUCKET_NAME_PATTERN.test(bucketName)) {
+  if (!isValidBucketName) {
     return {
       provider: 'supabase',
       configured: false,
@@ -166,6 +172,23 @@ export async function getStorageStatus(options?: {
       bucketExists: null,
       isPrivate: null,
       reason: 'SUPABASE_URL must be a valid HTTPS URL (or localhost HTTP for local development).',
+      setupInstructions,
+      maxUploadBytes: serverConfig.maxDocumentUploadBytes,
+      signedUrlTtlSeconds: serverConfig.storageDownloadUrlTtlSeconds,
+    };
+  }
+
+  if (serviceRoleKey.startsWith('sb_publishable_')) {
+    return {
+      provider: 'supabase',
+      configured: false,
+      ready: false,
+      bucketName,
+      credentialsConfigured: false,
+      bucketExists: null,
+      isPrivate: null,
+      reason:
+        'SUPABASE_SERVICE_ROLE_KEY must be your server-side secret / service_role key (not a publishable key).',
       setupInstructions,
       maxUploadBytes: serverConfig.maxDocumentUploadBytes,
       signedUrlTtlSeconds: serverConfig.storageDownloadUrlTtlSeconds,

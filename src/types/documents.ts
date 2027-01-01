@@ -1,5 +1,6 @@
 import type { UserRole } from './auth';
 import type { RequirementCategory, RequirementStatus } from './requirements';
+import type { OcrProcessingStatus } from './ocr';
 
 export type AllowedDocumentMimeType = 'application/pdf' | 'image/jpeg' | 'image/png';
 
@@ -10,7 +11,13 @@ export type DocumentHistoryAction =
   | 'downloaded'
   | 'replaced'
   | 'archived'
-  | 'deleted';
+  | 'deleted'
+  | 'ocr_started'
+  | 'ocr_completed'
+  | 'ocr_failed'
+  | 'ocr_reviewed'
+  | 'ocr_corrected'
+  | 'ocr_retried';
 
 export interface DocumentRecord {
   documentId: string;
@@ -45,6 +52,14 @@ export interface DocumentRecord {
   archivedAt: string | null;
   archivedBy: string | null;
   archiveReason: string;
+  ocrStatus?: OcrProcessingStatus | null;
+  ocrDetectedType?: string | null;
+  ocrConfidence?: number | null;
+  ocrNeedsReview?: boolean;
+  ocrHasManualCorrections?: boolean;
+  ocrAttemptCount?: number;
+  ocrLastProcessedAt?: string | null;
+  ocrErrorMessage?: string | null;
   createdAt: string;
   updatedAt: string;
 }
